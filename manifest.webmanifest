@@ -1,0 +1,17 @@
+{
+  "name": "WOP Sh",
+  "short_name": "WOP Sh",
+  "description": "Gestão de Missões e Grupos",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "https://img.icons8.com/ios-filled/512/4f46e5/like--v1.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

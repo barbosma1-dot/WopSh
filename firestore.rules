@@ -1,0 +1,244 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function getUser() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      let adminEmails = ["barbosma4@gmail.com", "barbosma2@gmail.com"];
+      return isAuthenticated() && 
+        (request.auth.token.email in adminEmails || 
+         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin'));
+    }
+
+    function isRegionalCoordinator(regional) {
+      return isAuthenticated() && 
+        (isAdmin() || (getUser().get('role', '') == 'regional_coordinator' && getUser().get('regional', '') == regional));
+    }
+
+    function isCoordinator(missionId) {
+      let user = getUser();
+      let mission = get(/databases/$(database)/documents/missions/$(missionId)).data;
+      return isAuthenticated() && 
+        (isAdmin() || 
+         (user.get('role', '') == 'coordinator' && user.get('missionId', '') == missionId) ||
+         (user.get('role', '') == 'regional_coordinator' && user.get('regional', '') != '' && mission.get('regional', '') == user.get('regional', '')));
+    }
+
+    function isPastor(groupId) {
+      let user = getUser();
+      let group = get(/databases/$(database)/documents/groups/$(groupId)).data;
+      let mission = get(/databases/$(database)/documents/missions/$(group.get('missionId', ''))).data;
+      return isAuthenticated() && 
+        (isAdmin() || 
+         (user.get('role', '') in ['pastor', 'formador', 'ministry_coordinator', 'nucleo'] && user.get('groupId', '') == groupId) ||
+         (user.get('role', '') == 'coordinator' && user.get('missionId', '') != '' && group.get('missionId', '') == user.get('missionId', '')) ||
+         (user.get('role', '') == 'regional_coordinator' && user.get('regional', '') != '' && 
+          (group.get('regional', '') == user.get('regional', '') || mission.get('regional', '') == user.get('regional', ''))));
+    }
+
+    function isMinistryCoordinator(ministryId) {
+      return isAuthenticated() && 
+        (isAdmin() || 
+         (getUser().get('role', '') in ['ministry_coordinator', 'nucleo'] && getUser().get('groupId', '') == ministryId));
+    }
+
+    function canReadResource(data) {
+      let user = getUser();
+      let missionId = data.get('missionId', '');
+      let mission = missionId != '' ? get(/databases/$(database)/documents/missions/$(missionId)).data : null;
+      return isAuthenticated() && (
+        isAdmin() || 
+        missionId == user.get('missionId', '') ||
+        (user.get('role', '') == 'regional_coordinator' && user.get('regional', '') != '' && 
+         (data.get('regional', '') == user.get('regional', '') || (mission != null && mission.get('regional', '') == user.get('regional', ''))))
+      );
+    }
+
+    function isValidMeeting(data) {
+      return (!('date' in data) || data.date is timestamp) &&
+             (!('theme' in data) || (data.theme is string && data.theme.size() < 200)) &&
+             (!('type' in data) || data.type in ['formação', 'oração', 'assembleia', 'convivência/lazer']) &&
+             (!('groupId' in data) || data.groupId is string) &&
+             (!('preacherId' in data) || data.preacherId is string) &&
+             (!('preacher' in data) || data.preacher is string) &&
+             (!('missionId' in data) || data.missionId is string) &&
+             (!('regional' in data) || data.regional is string) &&
+             (!('attendance' in data) || data.attendance is list);
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'role']) &&
+             data.uid is string && data.uid.size() < 128 &&
+             data.email is string && data.email.size() < 100 &&
+             data.role in ['admin', 'regional_coordinator', 'coordinator', 'pastor', 'member', 'formador', 'ministry_coordinator', 'nucleo'] &&
+             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() < 100)) &&
+             (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() < 500)) &&
+             (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() < 20)) &&
+             (!('missionId' in data) || data.missionId == null || (data.missionId is string && data.missionId.size() < 50)) &&
+             (!('regional' in data) || data.regional == null || (data.regional is string && data.regional.size() < 50)) &&
+             (!('groupId' in data) || data.groupId == null || (data.groupId is string && data.groupId.size() < 50)) &&
+             (!('birthDate' in data) || data.birthDate == null || data.birthDate is timestamp) &&
+             (!('formativeLevel' in data) || data.formativeLevel == null || (data.formativeLevel is string && data.formativeLevel.size() < 20)) &&
+             (!('affiliations' in data) || data.affiliations == null || (data.affiliations is list && data.affiliations.size() < 20)) &&
+             (!('createdAt' in data) || data.createdAt == null || data.createdAt is timestamp);
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['name', 'status', 'type', 'groupId']) &&
+             data.name is string && data.name.size() < 100 &&
+             data.status in ['frequente', 'oscilante', 'ausente', 'desligado'] &&
+             data.type in ['obra', 'membro da comunidade', 'postulante'] &&
+             (!('formativeLevel' in data) || (data.formativeLevel is string && data.formativeLevel.size() < 20)) &&
+             (!('ministryId' in data) || (data.ministryId is string && data.ministryId.size() < 50)) &&
+             (!('missionId' in data) || data.missionId is string) &&
+             (!('regional' in data) || data.regional is string) &&
+             (!(data.type in ['membro da comunidade', 'postulante']) || (
+               exists(/databases/$(database)/documents/groups/$(data.groupId)) &&
+               get(/databases/$(database)/documents/groups/$(data.groupId)).data.type == 'celula' &&
+               (!('missionId' in data) || get(/databases/$(database)/documents/groups/$(data.groupId)).data.missionId == data.missionId)
+             ));
+    }
+
+    function isValidCommunion(data) {
+      return (!('date' in data) || data.date is timestamp) &&
+             (!('type' in data) || data.type == 'comunhão de bens') &&
+             (!('month' in data) || data.month is string) &&
+             (!('groupId' in data) || data.groupId is string) &&
+             (!('memberId' in data) || data.memberId is string) &&
+             (!('missionId' in data) || data.missionId is string) &&
+             (!('regional' in data) || data.regional is string) &&
+             (!('ministryId' in data) || (data.ministryId is string && data.ministryId.size() < 50));
+    }
+
+    function isValidMission(data) {
+      return data.keys().hasAll(['name']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             (!('regional' in data) || data.regional is string);
+    }
+
+    function isValidGroup(data) {
+      return data.keys().hasAll(['name', 'joinCode', 'leaderId', 'missionId', 'type']) &&
+             data.name is string && data.name.size() < 100 &&
+             data.joinCode is string && data.joinCode.size() == 6 &&
+             data.type in ['grupo', 'celula', 'ministério'] &&
+             (!('regional' in data) || data.regional is string);
+    }
+
+    function isValidAccessCode(data) {
+      return data.keys().hasAll(['code', 'role', 'maxUses']) &&
+             data.code is string && data.code.size() == 6 &&
+             data.role in ['regional_coordinator', 'coordinator', 'pastor', 'member', 'formador', 'ministry_coordinator', 'nucleo'] &&
+             data.maxUses is int && data.maxUses >= 1 &&
+             (!('missionId' in data) || data.missionId is string) &&
+             (!('regional' in data) || data.regional is string) &&
+             (!('groupId' in data) || data.groupId is string);
+    }
+
+    function canCreateAccessCode(creator, data) {
+      let creatorRole = creator.get('role', '');
+      let targetRole = data.get('role', '');
+      let missionId = data.get('missionId', '');
+      let regional = data.get('regional', '');
+      let groupId = data.get('groupId', '');
+      
+      return (creatorRole == 'regional_coordinator' && 
+              (regional == creator.get('regional', '') || 
+               (missionId != '' && get(/databases/$(database)/documents/missions/$(missionId)).data.get('regional', '') == creator.get('regional', '')) ||
+               (groupId != '' && get(/databases/$(database)/documents/groups/$(groupId)).data.get('regional', '') == creator.get('regional', ''))) &&
+              targetRole in ['coordinator', 'ministry_coordinator', 'pastor', 'nucleo', 'formador', 'member']) ||
+              
+             (creatorRole == 'coordinator' && 
+              (missionId == creator.get('missionId', '') ||
+               (groupId != '' && get(/databases/$(database)/documents/groups/$(groupId)).data.get('missionId', '') == creator.get('missionId', ''))) &&
+              targetRole in ['ministry_coordinator', 'pastor', 'nucleo', 'formador', 'member']) ||
+              
+             (creatorRole in ['ministry_coordinator', 'pastor', 'nucleo', 'formador'] && 
+              groupId == creator.get('groupId', '') &&
+              targetRole in ['member', 'nucleo']);
+    }
+
+    match /missions/{missionId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() && isValidMission(request.resource.data);
+      allow update: if (isAdmin() || isCoordinator(missionId) || isRegionalCoordinator(resource.data.get('regional', ''))) && isValidMission(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /groups/{groupId} {
+      allow read: if isAuthenticated() && (
+        isAdmin() || 
+        getUser().get('groupId', '') == groupId || 
+        getUser().get('missionId', '') == resource.data.get('missionId', '') ||
+        (getUser().get('role', '') == 'regional_coordinator' && getUser().get('regional', '') != '' && resource.data.get('regional', '') == getUser().get('regional', '')) ||
+        resource.data.joinCode != null
+      );
+      allow create: if isAdmin() || (isAuthenticated() && (
+        (getUser().get('role', '') == 'coordinator' && getUser().get('missionId', '') == request.resource.data.get('missionId', '')) ||
+        (getUser().get('role', '') == 'regional_coordinator' && getUser().get('regional', '') != '' && request.resource.data.get('regional', '') == getUser().get('regional', ''))
+      ) && isValidGroup(request.resource.data)); 
+      allow update: if isAdmin() || isPastor(groupId);
+      allow delete: if isAdmin();
+    }
+
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (
+        isAdmin() || 
+        request.auth.uid == userId || 
+        (getUser().get('role', '') == 'coordinator' && getUser().get('missionId', '') != '' && 
+         resource.data.get('missionId', '') == getUser().get('missionId', '')) ||
+        (getUser().get('role', '') == 'regional_coordinator' && getUser().get('regional', '') != '' && 
+         (resource.data.get('regional', '') == getUser().get('regional', '') || 
+          (resource.data.get('missionId', '') != '' && get(/databases/$(database)/documents/missions/$(resource.data.get('missionId', ''))).data.get('regional', '') == getUser().get('regional', ''))))
+      );
+      allow create: if isAuthenticated() && (isAdmin() || (request.auth.uid == userId && isValidUser(request.resource.data)));
+      allow update: if isAuthenticated() && (isAdmin() || (request.auth.uid == userId && isValidUser(request.resource.data)));
+    }
+
+    match /members/{memberId} {
+      allow read: if isAdmin() || canReadResource(resource.data);
+      allow create: if (isAdmin() || isPastor(request.resource.data.get('groupId', '')) || isMinistryCoordinator(request.resource.data.get('ministryId', '')) || isRegionalCoordinator(request.resource.data.get('regional', ''))) && isValidMember(request.resource.data);
+      allow update: if (isAdmin() || isPastor(resource.data.get('groupId', '')) || isMinistryCoordinator(resource.data.get('ministryId', '')) || isRegionalCoordinator(resource.data.get('regional', ''))) && isValidMember(request.resource.data);
+      allow delete: if isAdmin() || isPastor(resource.data.get('groupId', '')) || isMinistryCoordinator(resource.data.get('ministryId', '')) || isRegionalCoordinator(resource.data.get('regional', ''));
+    }
+
+    match /meetings/{meetingId} {
+      allow read: if isAdmin() || canReadResource(resource.data);
+      allow create: if (isAdmin() || isPastor(request.resource.data.get('groupId', '')) || isCoordinator(request.resource.data.get('missionId', '')) || isRegionalCoordinator(request.resource.data.get('regional', ''))) && isValidMeeting(request.resource.data);
+      allow update: if (isAdmin() || isPastor(resource.data.get('groupId', '')) || isCoordinator(resource.data.get('missionId', '')) || isRegionalCoordinator(request.resource.data.get('regional', ''))) && isValidMeeting(request.resource.data);
+      allow delete: if isAdmin() || isPastor(resource.data.get('groupId', '')) || isCoordinator(resource.data.get('missionId', '')) || isRegionalCoordinator(resource.data.get('regional', ''));
+    }
+
+    match /communions/{communionId} {
+      allow read: if isAdmin() || canReadResource(resource.data);
+      allow create: if (isAdmin() || isPastor(request.resource.data.get('groupId', '')) || isRegionalCoordinator(request.resource.data.get('regional', ''))) && isValidCommunion(request.resource.data);
+      allow update: if (isAdmin() || isPastor(resource.data.get('groupId', '')) || isRegionalCoordinator(resource.data.get('regional', ''))) && isValidCommunion(request.resource.data);
+      allow delete: if isAdmin() || isPastor(resource.data.get('groupId', '')) || isRegionalCoordinator(resource.data.get('regional', ''));
+    }
+
+    match /accessCodes/{codeId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() || (isAuthenticated() && canCreateAccessCode(getUser(), request.resource.data) && isValidAccessCode(request.resource.data));
+      allow update: if isAdmin() || (isAuthenticated() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy']));
+      allow delete: if isAdmin() || (isAuthenticated() && (
+        (getUser().get('role', '') == 'coordinator' && resource.data.get('missionId', '') == getUser().get('missionId', '')) ||
+        (getUser().get('role', '') == 'regional_coordinator' && resource.data.get('regional', '') == getUser().get('regional', ''))
+      ));
+    }
+
+    match /test/connection {
+      allow read: if true;
+    }
+
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}

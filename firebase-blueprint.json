@@ -1,0 +1,169 @@
+{
+  "entities": {
+    "Mission": {
+      "title": "Mission",
+      "description": "A mission representing a collection of groups",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "regional": { "type": "string" },
+        "coordinatorId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name"]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "A prayer group or cell",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "joinCode": { "type": "string" },
+        "leaderId": { "type": "string" },
+        "missionId": { "type": "string" },
+        "regional": { "type": "string" },
+        "type": { "type": "string", "enum": ["grupo", "celula"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "joinCode", "leaderId", "missionId", "type"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Authenticated user of the application",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "regional_coordinator", "coordinator", "pastor", "member", "formador", "ministry_coordinator", "nucleo"] },
+        "missionId": { "type": "string" },
+        "regional": { "type": "string" },
+        "groupId": { "type": "string" },
+        "affiliations": { 
+          "type": "array", 
+          "items": { 
+            "type": "object",
+            "properties": {
+              "groupId": { "type": "string" },
+              "missionId": { "type": "string" },
+              "role": { "type": "string" },
+              "groupName": { "type": "string" },
+              "missionName": { "type": "string" }
+            }
+          } 
+        },
+        "phone": { "type": "string" },
+        "birthDate": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "A person belonging to the prayer group",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "birthDate": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["frequente", "oscilante", "ausente", "desligado"] },
+        "type": { "type": "string", "enum": ["obra", "membro da comunidade", "postulante"] },
+        "role": { "type": "string" },
+        "instagram": { "type": "string" },
+        "groupId": { "type": "string" },
+        "missionId": { "type": "string" },
+        "regional": { "type": "string" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "status", "type", "groupId"]
+    },
+    "Meeting": {
+      "title": "Meeting",
+      "description": "A prayer group session",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string", "format": "date-time" },
+        "theme": { "type": "string" },
+        "type": { "type": "string", "enum": ["formação", "oração", "assembleia", "convivência/lazer"] },
+        "description": { "type": "string" },
+        "preacher": { "type": "string" },
+        "groupId": { "type": "string" },
+        "missionId": { "type": "string" },
+        "regional": { "type": "string" },
+        "attendance": { "type": "array", "items": { "type": "string" } },
+        "links": { "type": "array", "items": { "type": "string" } },
+        "videoUrls": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["date", "theme", "type", "groupId"]
+    },
+    "Communion": {
+      "title": "Communion",
+      "description": "Resource sharing record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string", "format": "date-time" },
+        "month": { "type": "string" },
+        "memberId": { "type": "string" },
+        "type": { "type": "string", "enum": ["comunhão de bens"] },
+        "groupId": { "type": "string" },
+        "missionId": { "type": "string" },
+        "regional": { "type": "string" },
+        "description": { "type": "string" }
+      },
+      "required": ["date", "memberId", "type", "groupId"]
+    },
+    "AccessCode": {
+      "title": "AccessCode",
+      "description": "Codes to join groups or missions with specific roles",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "code": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "regional_coordinator", "coordinator", "pastor", "member", "formador", "ministry_coordinator", "nucleo"] },
+        "missionId": { "type": "string" },
+        "regional": { "type": "string" },
+        "groupId": { "type": "string" },
+        "usedBy": { "type": "array", "items": { "type": "string" } },
+        "maxUses": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/missions/{missionId}": {
+      "schema": "Mission",
+      "description": "Missions or cities"
+    },
+    "/groups/{groupId}": {
+      "schema": "Group",
+      "description": "Prayer groups"
+    },
+    "/users/{uid}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/members/{memberId}": {
+      "schema": "Member",
+      "description": "Prayer group members"
+    },
+    "/meetings/{meetingId}": {
+      "schema": "Meeting",
+      "description": "Prayer group meetings"
+    },
+    "/communions/{communionId}": {
+      "schema": "Communion",
+      "description": "Communion of goods records"
+    },
+    "/accessCodes/{codeId}": {
+      "schema": "AccessCode",
+      "description": "Access codes for roles and groups"
+    }
+  }
+}
