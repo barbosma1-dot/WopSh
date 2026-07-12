@@ -65,6 +65,12 @@ import type { User } from '@supabase/supabase-js';
 import { UserProfile, Member, Meeting, Communion, Group, OperationType, UserRole, Mission, MemberStatus, MemberType, MeetingType, AccessCode, UserAffiliation, FormativeLevel, FORMATIVE_LEVELS_CAL, FORMATIVE_LEVELS_CV } from './types';
 
 // --- Utilities ---
+const checkIsAdminEmail = (email: string | undefined | null): boolean => {
+  if (!email) return false;
+  const normalized = email.toLowerCase();
+  return normalized === 'barbosma4@gmail.com' || normalized === 'barbosma1@gmail.com';
+};
+
 const safeToDate = (val: any): Date | null => {
   if (!val) return null;
   if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
@@ -544,7 +550,7 @@ export default function App() {
 
   const isProfileIncomplete = (p: UserProfile | null) => {
     if (!p) return false;
-    if (p.email?.toLowerCase() === 'barbosma4@gmail.com') return false; 
+    if (checkIsAdminEmail(p.email)) return false; 
     if (p.role === 'admin') return false; 
     return !p.displayName || p.displayName === 'Nome' || p.displayName === 'Usuário';
   };
@@ -832,7 +838,7 @@ export default function App() {
             uid: user.id,
             displayName: user.user_metadata?.full_name || user.email?.split('@')[0] || 'Usuário',
             email: user.email!,
-            role: user.email === 'barbosma4@gmail.com' ? 'admin' : 'member',
+            role: checkIsAdminEmail(user.email) ? 'admin' : 'member',
             missionId: undefined,
             groupId: undefined,
             affiliations: [],
@@ -882,7 +888,7 @@ export default function App() {
         }
 
         if (sbUser) {
-          const isAdminEmail = sbUser.email?.toLowerCase() === 'barbosma4@gmail.com';
+          const isAdminEmail = checkIsAdminEmail(sbUser.email);
           const profileSubscription = supabase
             .channel(`profile_realtime_${sbUser.id}_${Date.now()}`)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `id=eq.${sbUser.id}` }, async (payload) => {
@@ -1387,7 +1393,7 @@ export default function App() {
       
       let missionName = missions.find(m => m.id === missionId)?.name;
       
-      const isSpecialAdmin = userProfile.email?.toLowerCase() === 'barbosma4@gmail.com';
+      const isSpecialAdmin = checkIsAdminEmail(userProfile.email);
       const role = isSpecialAdmin ? 'admin' : (rawRole === 'admin' ? 'member' : rawRole);
 
       // Se for admin especial, ignora trava de missão
@@ -2022,7 +2028,7 @@ export default function App() {
   }
 
   // Se for admin especial, pode pular seleção de grupo ou ir direto para o dashboard
-  const isSpecialAdmin = userProfile?.email?.toLowerCase() === 'barbosma4@gmail.com';
+  const isSpecialAdmin = checkIsAdminEmail(userProfile?.email);
 
   if (!userProfile?.groupId && !isSpecialAdmin && userProfile?.role !== 'admin' && userProfile?.role !== 'coordinator' && userProfile?.role !== 'formador' && userProfile?.role !== 'regional_coordinator') {
     return (
@@ -7760,7 +7766,7 @@ const GroupSelectionView = ({ onCreate, onJoin, role, missions, userProfile, isL
               </p>
             </div>
 
-            {mode === 'join' && userProfile.email?.toLowerCase() === 'barbosma4@gmail.com' && (
+            {mode === 'join' && checkIsAdminEmail(userProfile.email) && (
               <button 
                 onClick={() => {
                   supabase.from('profiles').update({ role: 'admin' }).eq('id', userProfile.uid).then(() => {
