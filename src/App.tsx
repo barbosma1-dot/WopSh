@@ -962,8 +962,60 @@ export default function App() {
       }
     };
 
+    const cleanUrl = () => {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('access_token');
+        url.searchParams.delete('refresh_token');
+        if (url.hash) {
+          const hashParams = new URLSearchParams(url.hash.substring(1));
+          if (hashParams.has('access_token') || hashParams.has('refresh_token')) {
+            hashParams.delete('access_token');
+            hashParams.delete('refresh_token');
+            const newHash = hashParams.toString();
+            url.hash = newHash ? `#${newHash}` : '';
+          }
+        }
+        window.history.replaceState({}, document.title, url.toString());
+      } catch (err) {
+        console.error("Erro ao limpar a URL:", err);
+      }
+    };
+
     const setupAuth = async () => {
       try {
+        // SSO via URL Params (hash ou query string)
+        const searchParams = new URLSearchParams(window.location.search);
+        let hashParams = new URLSearchParams();
+        if (window.location.hash) {
+          hashParams = new URLSearchParams(window.location.hash.substring(1));
+        }
+
+        const accessToken = hashParams.get('access_token') || searchParams.get('access_token');
+        const refreshToken = hashParams.get('refresh_token') || searchParams.get('refresh_token');
+
+        if (accessToken && refreshToken) {
+          console.log("SSO detectado na URL. Tentando autenticar...");
+          const { data, error: ssoError } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken
+          });
+
+          if (!ssoError && data?.session) {
+            console.log("SSO autenticado com sucesso!");
+            cleanUrl();
+            await handleAuthChange(data.session.user);
+            const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+              console.log("Auth Event (SSO):", event);
+              await handleAuthChange(session?.user || null);
+            });
+            return subscription;
+          } else {
+            console.error("Falha na autenticação SSO:", ssoError);
+            cleanUrl();
+          }
+        }
+
         const { data: { session }, error } = await supabase.auth.getSession();
         
         if (error) {
