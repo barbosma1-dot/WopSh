@@ -65,11 +65,9 @@ import type { User } from '@supabase/supabase-js';
 import { UserProfile, Member, Meeting, Communion, Group, OperationType, UserRole, Mission, MemberStatus, MemberType, MeetingType, AccessCode, UserAffiliation, FormativeLevel, FORMATIVE_LEVELS_CAL, FORMATIVE_LEVELS_CV } from './types';
 
 // --- Utilities ---
-const checkIsAdminEmail = (email: string | undefined | null): boolean => {
-  if (!email) return false;
-  const normalized = email.toLowerCase();
-  return normalized === 'barbosma4@gmail.com' || normalized === 'barbosma1@gmail.com';
-};
+// Tarefa 01: o papel de administrador vem SOMENTE de profiles.role no banco.
+// A função é mantida (sempre falsa) para não alterar os pontos de uso existentes.
+const checkIsAdminEmail = (_email: string | undefined | null): boolean => false;
 
 const safeToDate = (val: any): Date | null => {
   if (!val) return null;
@@ -1344,140 +1342,37 @@ export default function App() {
   const handleJoinGroup = async (code: string, formativeLevel?: FormativeLevel) => {
     if (!userProfile) return;
     setIsLoggingIn(true);
+    setError(null);
     try {
-      const cleanCode = code.trim().toUpperCase();
-      let codeData: any = null;
-      let groupData: any = null;
-
-      const { data: codes, error: codesError } = await supabase.from('access_codes').select('*').eq('code', cleanCode);
-      if (codesError) {
-        console.error("Error fetching access code:", codesError);
-        setError(`Erro: ${codesError.message}`);
-        setIsLoggingIn(false);
+      // Resgate atômico no banco (valida código, limite de usos, trava de missão e papel)
+      const { data, error: rpcError } = await supabase.rpc('wop_redeem_access_code', {
+        p_code: code.trim(),
+        p_formative_level: formativeLevel || null
+      });
+      if (rpcError) {
+        setError(rpcError.message || "Erro ao entrar no grupo.");
         return;
       }
 
-      if (codes && codes.length > 0) {
-        codeData = codes[0];
-        if (codeData.group_id) {
-          const { data: group } = await supabase.from('groups').select('*').eq('id', codeData.group_id).maybeSingle();
-          groupData = group;
-        }
-      } else {
-        const { data: groups, error: groupsError } = await supabase.from('groups').select('*').eq('join_code', cleanCode);
-        if (groupsError) {
-          console.error("Error fetching group by code:", groupsError);
-          setError(`Erro: ${groupsError.message}`);
-          setIsLoggingIn(false);
-          return;
-        }
-        if (groups && groups.length > 0) groupData = groups[0];
-      }
-
-      if (!codeData && !groupData) {
-        setError("Código inválido. Verifique o código de 6 dígitos.");
-        setIsLoggingIn(false);
+      if (data?.needs_level) {
+        setPendingJoin({ group: data.group as Group, codeData: { code: code.trim().toUpperCase() } as any });
         return;
       }
 
-      if (groupData?.type === 'celula' && !formativeLevel) {
-        setPendingJoin({ group: groupData, codeData });
-        setIsLoggingIn(false);
-        return;
-      }
-
-      const missionId = codeData?.mission_id || groupData?.mission_id;
-      const groupId = codeData?.group_id || groupData?.id;
-      const regional = codeData?.regional || groupData?.regional;
-      const rawRole = codeData?.role || 'member';
-      
-      let missionName = missions.find(m => m.id === missionId)?.name;
-      
-      const isSpecialAdmin = checkIsAdminEmail(userProfile.email);
-      const role = isSpecialAdmin ? 'admin' : (rawRole === 'admin' ? 'member' : rawRole);
-
-      // Se for admin especial, ignora trava de missão
-      if (!isSpecialAdmin && userProfile.missionId && missionId && userProfile.missionId !== missionId) {
-        setError(`Acesso negado: Este código pertence à missão de ${missionName || missionId}. Sua missão atual é diferente.`);
-        setIsLoggingIn(false);
-        return;
-      }
-
-      if (codeData && codeData.max_uses && codeData.used_by && codeData.used_by.length >= codeData.max_uses) {
-        setError("Este código já atingiu o limite de usos.");
-        setIsLoggingIn(false);
-        return;
-      }
-
-      if (!missionName && missionId) {
-        const { data: miss } = await supabase.from('missions').select('name').eq('id', missionId).maybeSingle();
-        if (miss) missionName = miss.name;
-      }
-
-      let groupName = groupData?.name;
-      if (!groupName && groupId) {
-        const { data: g } = await supabase.from('groups').select('name').eq('id', groupId).maybeSingle();
-        if (g) groupName = g.name;
-      }
-
-      const newAffiliation: UserAffiliation = {
-        role,
-        ...(missionId && { missionId }),
-        ...(groupId && { groupId }),
-        ...(missionName && { missionName }),
-        ...(groupName && { groupName })
-      };
-
-      const currentAffiliations = userProfile.affiliations || [];
-      const updatedAffiliations = [
-        ...currentAffiliations.filter(a => !(a.groupId === groupId && a.missionId === missionId && a.role === role)),
-        newAffiliation
-      ];
-
-      const updateData: any = { 
-        role,
-        affiliations: updatedAffiliations,
-        mission_id: missionId || null,
-        group_id: groupId || null,
-        regional: regional || userProfile.regional
-      };
-      if (formativeLevel) updateData.formative_level = formativeLevel;
-
-      await supabase.from('profiles').update(updateData).eq('id', userProfile.uid);
-
-      // Sync with members table
-      await supabase.from('members').upsert({
-        id: userProfile.uid,
-        name: userProfile.displayName,
-        phone: userProfile.phone || null,
-        mission_id: updateData.mission_id,
-        group_id: updateData.group_id,
-        status: userProfile.status || 'frequente',
-        type: userProfile.memberType || 'obra',
-        photo_url: userProfile.photoURL || null,
-        formative_level: updateData.formative_level || userProfile.formativeLevel || null,
-        updated_at: new Date().toISOString()
-      }, { onConflict: 'id' });
-
-      // Force update local state
-      setUserProfile(prev => prev ? { 
-        ...prev, 
-        ...updateData, 
-        uid: prev.uid, 
-        email: prev.email, 
-        photoURL: prev.photoURL, 
-        affiliations: updateData.affiliations,
-        missionId: updateData.mission_id,
-        groupId: updateData.group_id
+      setUserProfile(prev => prev ? {
+        ...prev,
+        role: data.role,
+        missionId: data.mission_id || undefined,
+        groupId: data.group_id || undefined,
+        regional: data.regional || prev.regional,
+        affiliations: data.affiliations || [],
+        ...(formativeLevel ? { formativeLevel } : {})
       } : null);
 
-      if (codeData) {
-        const usedBy = [...(codeData.used_by || []), userProfile.uid];
-        await supabase.from('access_codes').update({ used_by: usedBy }).eq('id', codeData.id);
+      if (data.group) {
+        setGroup({ ...data.group, missionId: data.group.mission_id, leaderId: data.group.leader_id, createdAt: data.group.created_at });
       }
-
-      if (groupData) setGroup(groupData);
-      setActiveTab(role === 'member' ? 'calendar' : 'dashboard');
+      setActiveTab(data.role === 'member' ? 'calendar' : 'dashboard');
       setPendingJoin(null);
       setIsModalOpen(null);
     } catch (err: any) {
@@ -1496,14 +1391,16 @@ export default function App() {
     }
 
     try {
-      const updateData: any = {
-        role: affiliation.role,
-        group_id: affiliation.groupId || null,
-        mission_id: affiliation.missionId || null
-      };
-
-      await supabase.from('profiles').update(updateData).eq('id', userProfile.uid);
-      setActiveTab(affiliation.role === 'member' ? 'calendar' : 'dashboard');
+      const { data, error: rpcError } = await supabase.rpc('wop_switch_affiliation', {
+        p_role: affiliation.role,
+        p_group: affiliation.groupId || null,
+        p_mission: affiliation.missionId || null
+      });
+      if (rpcError) {
+        setError(rpcError.message || "Erro ao trocar afiliação.");
+        return;
+      }
+      setActiveTab((data?.role || affiliation.role) === 'member' ? 'calendar' : 'dashboard');
     } catch (err: any) {
       console.error("Switch affiliation error:", err);
       setError("Erro ao trocar afiliação.");
@@ -1515,11 +1412,12 @@ export default function App() {
     if (!window.confirm("Tem certeza que deseja sair deste grupo? Você precisará de um novo código para entrar novamente.")) return;
     
     try {
-      await supabase.from('profiles').update({ 
-        group_id: null,
-        role: userProfile.role === 'pastor' ? 'member' : userProfile.role
-      }).eq('id', userProfile.uid);
-      
+      const { error: rpcError } = await supabase.rpc('wop_leave_group');
+      if (rpcError) {
+        setError(rpcError.message || "Erro ao sair do grupo.");
+        return;
+      }
+
       setGroup(null);
       setActiveTab(userProfile.role === 'member' ? 'profile' : 'dashboard');
     } catch (err: any) {
