@@ -3,6 +3,20 @@
 
 @theme {
   --font-sans: "Outfit", "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  /* Identidade WOP Sh: escala roxa ancorada na cor do logo (#581c91 = 700).
+     Sobrescreve a escala indigo usada em todo o app, sem editar cada tela. */
+  --color-indigo-50: #f6f0fc;
+  --color-indigo-100: #ebdff8;
+  --color-indigo-200: #d7bff1;
+  --color-indigo-300: #bb94e6;
+  --color-indigo-400: #9b63d8;
+  --color-indigo-500: #7e3cc3;
+  --color-indigo-600: #6a2aa8;
+  --color-indigo-700: #581c91;
+  --color-indigo-800: #461775;
+  --color-indigo-900: #351158;
+  --color-indigo-950: #230a3a;
 }
 
 @layer base {
