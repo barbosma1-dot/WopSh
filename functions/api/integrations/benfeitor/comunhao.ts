@@ -1,25 +1,56 @@
 // GET /api/integrations/benfeitor/comunhao?year=2026
-// O Benfeitor informa só QUEM fez a comunhão de bens e em que meses (sem valores).
-// O Wop faz a conta: por tipo de participante (obra, CAL, CV), quantos ATIVOS fizeram ou não em cada mês.
-// Inativos (desligado/evadido) ficam fora da porcentagem.
-// Só lê participantes que vieram do Benfeitor (ext_source = 'benfeitor') e que o RLS do Wop deixa o usuário ver.
+// O Benfeitor informa QUEM fez a comunhão de bens e em que meses (sem valores) e as datas de entrada/saída.
+// O Wop faz a conta, mês a mês: por tipo (Obra, CAL, CV), entre quem ERA membro naquele mês.
+// Mês passado usa as datas da época (data_entrada / data_saida), não a situação de hoje.
+// A regra de contagem é a mesma do Resumo da Planilha da Providência (confere mês a mês).
 import { benfeitorConfigured, saoPauloYearMonth, type BenfeitorEnv } from "../_benfeitor";
 import { parseYear } from "../_po";
+import { syncMissionKey } from "./sync";
 
 const ALLOWED_ROLES = ["admin", "regional_coordinator", "coordinator"];
-const ACTIVE = new Set(["frequente", "flutuante"]);
 
 const wopUrl = (env: BenfeitorEnv) => (env.SUPABASE_URL || env.VITE_SUPABASE_URL || "").replace(/\/+$/, "");
 const wopAnon = (env: BenfeitorEnv) => env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY || "";
 
 async function timedFetch(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 15000);
+  const timer = setTimeout(() => ctrl.abort(), 20000);
   try {
     return await fetchImpl(url, { ...init, signal: ctrl.signal });
   } finally {
     clearTimeout(timer);
   }
+}
+
+type Group = "obra" | "CAL" | "CV" | "outro";
+
+// Tipos do banco do Wop: 'obra', 'postulante' (= CAL), 'membro da comunidade' (= CV).
+// Tipos do Benfeitor (tipo_membro): 'Obra', 'Aliança'. Sem tipo = Obra.
+export function groupOf(t: unknown): Group {
+  const v = String(t ?? "obra").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (v === "" || v === "obra") return "obra";
+  if (v === "postulante" || v === "cal" || v === "alianca" || v === "comunidade de alianca") return "CAL";
+  if (v === "membro da comunidade" || v === "cv" || v === "comunidade de vida") return "CV";
+  return "outro";
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+// Era membro neste mês? Mesma regra da Planilha da Providência (Resumo): entrou até o último dia do mês
+// E NÃO saiu até o último dia do mês (quem sai em março já não conta em março).
+// Sem data de entrada = desde sempre. Inativo sem data de saída = não conta (data desconhecida).
+export function activeInMonth(
+  entrada: string | null,
+  saida: string | null,
+  activeNow: boolean,
+  year: number,
+  monthIdx: number
+): boolean {
+  const lastDate = new Date(Date.UTC(year, monthIdx + 1, 0)).getUTCDate();
+  const last = `${year}-${pad(monthIdx + 1)}-${pad(lastDate)}`;
+  if (entrada && entrada > last) return false;
+  if (saida) return saida > last;
+  return activeNow;
 }
 
 export async function benfeitorComunhao(
@@ -51,32 +82,40 @@ export async function benfeitorComunhao(
       return { status: 503, body: { error: "Integração com o Benfeitor da Paz não configurada.", configured: false } };
     }
 
-    // Participantes do Wop que vieram do Benfeitor, no escopo do usuário (RLS)
-    const mr = await timedFetch(
-      fetchImpl,
-      `${wopUrl(env)}/rest/v1/members?select=type,status,ext_id&ext_source=eq.benfeitor&limit=5000`,
-      { headers: wopHeaders }
-    );
-    if (!mr.ok) return { status: 502, body: { error: "Não foi possível ler os participantes do Wop." } };
-    const members: { type: string | null; status: string | null; ext_id: string | null }[] = await mr.json();
+    // Missões do Wop que o usuário enxerga (RLS) e participantes do Wop (tipo atual, com edições manuais)
+    const mr = await timedFetch(fetchImpl, `${wopUrl(env)}/rest/v1/missions?select=id,name`, { headers: wopHeaders });
+    const wopMissions: { id: string; name: string }[] = mr.ok ? await mr.json() : [];
+    const allowedKeys = new Set(wopMissions.map((m) => syncMissionKey(m.name)));
 
-    // Benfeitor: só quem fez e em quais meses
+    const wr = await timedFetch(fetchImpl, `${wopUrl(env)}/rest/v1/members?select=type,ext_id&ext_source=eq.benfeitor&limit=5000`, { headers: wopHeaders });
+    if (!wr.ok) return { status: 502, body: { error: "Não foi possível ler os participantes do Wop." } };
+    const wopType = new Map<string, string | null>();
+    for (const m of (await wr.json()) as { type: string | null; ext_id: string | null }[]) {
+      if (m.ext_id) wopType.set(String(m.ext_id), m.type);
+    }
+
+    const base = (env.BENFEITOR_SUPABASE_URL as string).replace(/\/+$/, "");
+    const bfHeaders = {
+      "Content-Type": "application/json",
+      apikey: env.BENFEITOR_SUPABASE_ANON_KEY as string,
+      Authorization: `Bearer ${env.BENFEITOR_SUPABASE_ANON_KEY}`
+    };
+    const denied = (s: number) => s === 400 || s === 401 || s === 403;
+
+    // Benfeitor 1: cadastro com datas (ativos e inativos)
+    const rr = await timedFetch(fetchImpl, `${base}/rest/v1/rpc/benfeitor_integration_roster`, {
+      method: "POST", headers: bfHeaders, body: JSON.stringify({ p_key: env.BENFEITOR_INTEGRATION_KEY })
+    });
+    if (!rr.ok) return { status: 502, body: { error: denied(rr.status) ? "O Benfeitor da Paz recusou a chave de integração." : "O Benfeitor da Paz não respondeu como esperado." } };
+    const roster = await rr.json();
+
+    // Benfeitor 2: quem fez a comunhão e em quais meses
     const today = saoPauloYearMonth(now);
     const year = parseYear(yearParam, today.year);
-    const base = (env.BENFEITOR_SUPABASE_URL as string).replace(/\/+$/, "");
     const r = await timedFetch(fetchImpl, `${base}/rest/v1/rpc/benfeitor_integration_comunhao`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: env.BENFEITOR_SUPABASE_ANON_KEY as string,
-        Authorization: `Bearer ${env.BENFEITOR_SUPABASE_ANON_KEY}`
-      },
-      body: JSON.stringify({ p_key: env.BENFEITOR_INTEGRATION_KEY, p_year: year })
+      method: "POST", headers: bfHeaders, body: JSON.stringify({ p_key: env.BENFEITOR_INTEGRATION_KEY, p_year: year })
     });
-    if (!r.ok) {
-      const denied = r.status === 400 || r.status === 401 || r.status === 403;
-      return { status: 502, body: { error: denied ? "O Benfeitor da Paz recusou a chave de integração." : "O Benfeitor da Paz não respondeu como esperado." } };
-    }
+    if (!r.ok) return { status: 502, body: { error: denied(r.status) ? "O Benfeitor da Paz recusou a chave de integração." : "O Benfeitor da Paz não respondeu como esperado." } };
     const data = await r.json();
     const months = new Map<string, Set<number>>();
     for (const m of Array.isArray(data?.missions) ? data.missions : []) {
@@ -87,41 +126,41 @@ export async function benfeitorComunhao(
       }
     }
 
-    // Conta: só ATIVOS entram na porcentagem (frequente ou flutuante). Inativos são apenas contados à parte.
-    // Tipos do banco do Wop: 'obra', 'postulante' (= CAL) e 'membro da comunidade' (= CV).
-    type Cell = { total: number; fez: number[] };
-    const blank = (): Cell => ({ total: 0, fez: Array(12).fill(0) });
-    const groupOf = (t: unknown): "obra" | "CAL" | "CV" | "outro" => {
-      const v = String(t ?? "").trim().toLowerCase();
-      if (v === "obra") return "obra";
-      if (v === "postulante" || v === "cal") return "CAL";
-      if (v === "membro da comunidade" || v === "cv") return "CV";
-      return "outro";
-    };
+    type Cell = { total: number[]; fez: number[] };
+    const blank = (): Cell => ({ total: Array(12).fill(0), fez: Array(12).fill(0) });
     const byType = new Map<string, { ativos: Cell; inativos_total: number }>();
     const geral = blank();
-    for (const m of members) {
-      if (!m.ext_id) continue;
-      const t = groupOf(m.type);
-      const bucket = byType.get(t) ?? { ativos: blank(), inativos_total: 0 };
-      byType.set(t, bucket);
-      if (!ACTIVE.has(String(m.status))) {
-        bucket.inativos_total++;
-        continue;
-      }
-      const did = months.get(String(m.ext_id));
-      for (const cell of [bucket.ativos, geral]) {
-        cell.total++;
-        if (did) for (const n of did) cell.fez[n - 1]++;
+    let inativosHoje = 0;
+
+    for (const ms of Array.isArray(roster?.missions) ? roster.missions : []) {
+      if (!allowedKeys.has(syncMissionKey(ms?.mission_name))) continue;
+      for (const x of Array.isArray(ms?.members) ? ms.members : []) {
+        const id = String(x.ext_id);
+        const entrada: string | null = x.data_entrada ? String(x.data_entrada).slice(0, 10) : null;
+        const saida: string | null = x.data_saida ? String(x.data_saida).slice(0, 10) : null;
+        const activeNow = x.active === true;
+        const t = groupOf(wopType.has(id) ? wopType.get(id) : x.tipo);
+        const bucket = byType.get(t) ?? { ativos: blank(), inativos_total: 0 };
+        byType.set(t, bucket);
+        if (!activeNow) { bucket.inativos_total++; inativosHoje++; }
+        const did = months.get(id);
+        for (let mi = 0; mi < 12; mi++) {
+          if (!activeInMonth(entrada, saida, activeNow, year, mi)) continue;
+          const fez = did?.has(mi + 1) ? 1 : 0;
+          for (const cell of [bucket.ativos, geral]) { cell.total[mi]++; cell.fez[mi] += fez; }
+        }
       }
     }
+
     const ORDER = ["obra", "CAL", "CV", "outro"];
     const types = [...byType.entries()]
       .map(([type, v]) => ({ type, ativos: v.ativos, inativos_total: v.inativos_total }))
       .sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type));
-    const inativosTotal = types.reduce((n, t) => n + t.inativos_total, 0);
 
-    return { status: 200, body: { year, current_month: year === today.year ? today.month : 12, geral, inativos_total: inativosTotal, types, generated_at: now.toISOString() } };
+    return {
+      status: 200,
+      body: { year, current_month: year === today.year ? today.month : 12, geral, inativos_total: inativosHoje, types, generated_at: now.toISOString() }
+    };
   } catch {
     return { status: 502, body: { error: "Não foi possível consultar o servidor." } };
   }
