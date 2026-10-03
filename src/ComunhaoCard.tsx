@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { supabase } from './supabase';
 
-type Cell = { total: number; fez: number[] };
+type Cell = { total: number[]; fez: number[] };
 type TypeRow = { type: string; ativos: Cell; inativos_total: number };
 
 const LABELS: Record<string, string> = {
@@ -60,9 +60,9 @@ export default function ComunhaoCard() {
   const Tile = ({ label, c, extra }: { label: string; c: Cell; extra?: string }) => (
     <div className="border border-gray-100 rounded-2xl p-4 space-y-1">
       <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">{label}</p>
-      <p className="text-3xl font-black text-gray-900">{pct(c.fez[mi], c.total)}%</p>
+      <p className="text-3xl font-black text-gray-900">{pct(c.fez[mi], c.total[mi])}%</p>
       <p className="text-xs font-bold text-gray-400">
-        {c.fez[mi]} de {c.total} ativos fizeram · {c.total - c.fez[mi]} não fizeram
+        {c.fez[mi]} de {c.total[mi]} membros do mês fizeram · {c.total[mi] - c.fez[mi]} não fizeram
       </p>
       {extra && <p className="text-[11px] font-bold text-gray-300">{extra}</p>}
     </div>
@@ -73,7 +73,7 @@ export default function ComunhaoCard() {
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h3 className="text-lg font-black text-gray-900 tracking-tight">Comunhão de bens</h3>
-          <p className="text-xs font-bold text-gray-400">Porcentagem calculada somente entre os participantes ativos, segundo o Benfeitor da Paz.</p>
+          <p className="text-xs font-bold text-gray-400">Cada mês considera quem era membro naquele mês (datas de entrada e saída do Benfeitor da Paz), não a situação de hoje.</p>
         </div>
         <div className="flex items-center gap-2">
           <select value={month ?? 12} onChange={(e) => setMonth(Number(e.target.value))} className="text-xs font-black border border-gray-200 rounded-xl px-3 py-2">
@@ -93,14 +93,14 @@ export default function ComunhaoCard() {
 
       {rows.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {geral && geral.total > 0 && <Tile label="Total geral (Obra + CAL)" c={geral} />}
-          {rows.filter((r) => r.ativos.total > 0).map((r) => (
-            <Tile key={r.type} label={LABELS[r.type] || r.type} c={r.ativos} extra={r.inativos_total > 0 ? `${r.inativos_total} inativos fora do cálculo` : undefined} />
+          {geral && geral.total[mi] > 0 && <Tile label="Total geral (Obra + CAL)" c={geral} />}
+          {rows.filter((r) => r.ativos.total[mi] > 0).map((r) => (
+            <Tile key={r.type} label={LABELS[r.type] || r.type} c={r.ativos} extra={undefined} />
           ))}
         </div>
       )}
       {rows.length > 0 && inativos > 0 && (
-        <p className="text-[11px] font-bold text-gray-300">{inativos} participantes inativos não entram nas porcentagens.</p>
+        <p className="text-[11px] font-bold text-gray-300">{inativos} participantes estão inativos hoje; entram nos meses em que ainda eram membros.</p>
       )}
     </div>
   );
