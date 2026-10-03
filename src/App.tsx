@@ -3308,6 +3308,118 @@ function PoBudgetCard() {
   );
 }
 
+// ===== Integração Benfeitor da Paz (Tarefa 10) — somente leitura, via servidor =====
+type BenfeitorMissionRow = {
+  mission_name: string;
+  regional_name: string | null;
+  wop_mission_id: string | null;
+  cal_obra_meta: number;
+  cal_obra_realizado: number;
+  benfeitor_meta: number;
+  benfeitor_realizado: number;
+  benfeitores_ativos: number;
+  lancamentos: number;
+};
+
+const benPct = (done: number, goal: number) => (goal > 0 ? `${Math.round((done / goal) * 100)}%` : '—');
+
+function BenfeitorProvidenciaCard() {
+  const [year, setYear] = useState<number>(new Date().getFullYear());
+  const [untilMonth, setUntilMonth] = useState<number>(12);
+  const [loading, setLoading] = useState(true);
+  const [hidden, setHidden] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [rows, setRows] = useState<BenfeitorMissionRow[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const res = await fetch(`/api/integrations/benfeitor/providencia?year=${year}`, {
+          headers: { Authorization: `Bearer ${session?.access_token}` }
+        });
+        const body = await res.json().catch(() => null);
+        if (!alive) return;
+        if (!body) setHidden(true);
+        else if (res.ok) {
+          setRows(Array.isArray(body.missions) ? body.missions : []);
+          setUntilMonth(Number(body.until_month) || 12);
+        } else if (res.status === 403 || res.status === 503 || res.status === 404) setHidden(true);
+        else setError(body.error || 'Não foi possível consultar o Benfeitor da Paz.');
+      } catch {
+        if (alive) setHidden(true);
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, [year]);
+
+  if (hidden) return null;
+
+  const thisYear = new Date().getFullYear();
+  const yearOptions = [thisYear - 1, thisYear];
+  const meses = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+  return (
+    <div className="bg-white p-6 rounded-[2rem] border border-gray-100 shadow-sm space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-black text-gray-900 tracking-tight">Providência (Benfeitor da Paz)</h3>
+          <p className="text-xs font-bold text-gray-400">Meta × realizado de janeiro a {meses[untilMonth - 1] || 'dez'} de {year}</p>
+        </div>
+        <select value={year} onChange={e => setYear(Number(e.target.value))} className="text-xs font-bold px-2 py-1 rounded-lg border border-gray-200 bg-white">
+          {yearOptions.map(y => <option key={y} value={y}>{y}</option>)}
+        </select>
+      </div>
+      {loading && <p className="text-xs font-bold text-gray-400">Carregando dados do Benfeitor da Paz…</p>}
+      {error && <p className="text-xs font-bold text-amber-600">{error}</p>}
+      {!loading && !error && rows.length === 0 && (
+        <p className="text-xs font-bold text-gray-400">Nenhuma missão do Benfeitor da Paz corresponde às suas missões no Wop (o vínculo é pelo nome da missão).</p>
+      )}
+      {!loading && rows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="text-[10px] uppercase tracking-widest text-gray-400">
+                <th className="py-2 pr-4 font-black">Missão</th>
+                <th className="py-2 pr-4 font-black text-right">CAL/OBRA meta</th>
+                <th className="py-2 pr-4 font-black text-right">CAL/OBRA recebido</th>
+                <th className="py-2 pr-4 font-black text-right">%</th>
+                <th className="py-2 pr-4 font-black text-right">Benfeitor meta</th>
+                <th className="py-2 pr-4 font-black text-right">Benfeitor realizado</th>
+                <th className="py-2 pr-4 font-black text-right">%</th>
+                <th className="py-2 font-black text-right">Benfeitores ativos</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.mission_name} className="border-t border-gray-50">
+                  <td className="py-2 pr-4 font-bold text-gray-700">
+                    {r.mission_name}
+                    {!r.wop_mission_id && <span className="ml-2 text-[9px] font-black uppercase text-amber-600">sem missão no Wop</span>}
+                  </td>
+                  <td className="py-2 pr-4 text-right font-bold text-gray-600">{poBrl(r.cal_obra_meta)}</td>
+                  <td className="py-2 pr-4 text-right font-bold text-gray-600">{poBrl(r.cal_obra_realizado)}</td>
+                  <td className="py-2 pr-4 text-right font-black text-indigo-600">{benPct(r.cal_obra_realizado, r.cal_obra_meta)}</td>
+                  <td className="py-2 pr-4 text-right font-bold text-gray-600">{poBrl(r.benfeitor_meta)}</td>
+                  <td className="py-2 pr-4 text-right font-bold text-gray-600">{poBrl(r.benfeitor_realizado)}</td>
+                  <td className="py-2 pr-4 text-right font-black text-indigo-600">{benPct(r.benfeitor_realizado, r.benfeitor_meta)}</td>
+                  <td className="py-2 text-right font-bold text-gray-600">{r.benfeitores_ativos}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="text-[10px] font-bold text-gray-400">Só totais por missão; sem nomes, contatos nem lançamentos individuais.</p>
+    </div>
+  );
+}
+
 const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, missions, role, userProfile, handleExportExcel }: { 
   members: Member[], 
   meetings: Meeting[], 
@@ -3648,6 +3760,8 @@ const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, m
       {(isAdmin || role === 'coordinator' || role === 'regional_coordinator') && <PaPlanningCard />}
 
       {(isAdmin || role === 'coordinator' || role === 'regional_coordinator') && <PoBudgetCard />}
+
+      {(isAdmin || role === 'coordinator' || role === 'regional_coordinator') && <BenfeitorProvidenciaCard />}
 
       {/* 1. Member Distribution & Growth Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
