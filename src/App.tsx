@@ -3107,6 +3107,101 @@ const AttentionPanel = ({ upcoming, staleGroups, evaded }: {
   );
 };
 
+// ===== Integração PA (Tarefa 08) — somente leitura, via servidor =====
+type PaMissionPlan = {
+  mission_name: string;
+  wop_mission_id: string | null;
+  goals: number;
+  actions_total: number;
+  tasks_total: number;
+  tasks_done: number;
+  tasks_blocked: number;
+  tasks_overdue: number;
+  pct_done: number | null;
+};
+
+function PaPlanningCard() {
+  const [loading, setLoading] = useState(true);
+  const [hidden, setHidden] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [year, setYear] = useState<number | null>(null);
+  const [rows, setRows] = useState<PaMissionPlan[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const res = await fetch('/api/integrations/pa/indicators', {
+          headers: { Authorization: `Bearer ${session?.access_token}` }
+        });
+        const body = await res.json().catch(() => null);
+        if (!alive) return;
+        if (!body) setHidden(true);
+        else if (res.ok) {
+          setYear(body.year ?? null);
+          setRows(Array.isArray(body.missions) ? body.missions : []);
+        } else if (res.status === 403 || res.status === 503 || res.status === 404) setHidden(true);
+        else setError(body.error || 'Não foi possível consultar o PA.');
+      } catch {
+        if (alive) setHidden(true);
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, []);
+
+  if (hidden) return null;
+
+  return (
+    <div className="bg-white p-6 rounded-[2rem] border border-gray-100 shadow-sm space-y-4">
+      <div>
+        <h3 className="text-lg font-black text-gray-900 tracking-tight">Planejamento (PA Shalom)</h3>
+        <p className="text-xs font-bold text-gray-400">Metas, ações e tarefas por missão{year ? ` em ${year}` : ''}</p>
+      </div>
+      {loading && <p className="text-xs font-bold text-gray-400">Carregando dados do PA…</p>}
+      {error && <p className="text-xs font-bold text-amber-600">{error}</p>}
+      {!loading && !error && rows.length === 0 && (
+        <p className="text-xs font-bold text-gray-400">Nenhuma missão do PA corresponde às suas missões no Wop (o vínculo é pelo nome da missão).</p>
+      )}
+      {rows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="text-[10px] uppercase tracking-widest text-gray-400">
+                <th className="py-2 pr-4 font-black">Missão</th>
+                <th className="py-2 pr-4 font-black text-right">Metas</th>
+                <th className="py-2 pr-4 font-black text-right">Ações</th>
+                <th className="py-2 pr-4 font-black text-right">Tarefas feitas</th>
+                <th className="py-2 pr-4 font-black text-right">Atrasadas</th>
+                <th className="py-2 font-black text-right">Impedidas</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.mission_name} className="border-t border-gray-50">
+                  <td className="py-2 pr-4 font-bold text-gray-700">
+                    {r.mission_name}
+                    {!r.wop_mission_id && <span className="ml-2 text-[9px] font-black uppercase text-amber-600">sem missão no Wop</span>}
+                  </td>
+                  <td className="py-2 pr-4 text-right font-bold text-gray-600">{r.goals}</td>
+                  <td className="py-2 pr-4 text-right font-bold text-gray-600">{r.actions_total}</td>
+                  <td className="py-2 pr-4 text-right font-black text-indigo-600">
+                    {r.pct_done == null ? '—' : `${r.tasks_done}/${r.tasks_total} (${r.pct_done}%)`}
+                  </td>
+                  <td className={`py-2 pr-4 text-right font-bold ${r.tasks_overdue > 0 ? 'text-rose-600' : 'text-gray-600'}`}>{r.tasks_overdue}</td>
+                  <td className={`py-2 text-right font-bold ${r.tasks_blocked > 0 ? 'text-amber-600' : 'text-gray-600'}`}>{r.tasks_blocked}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, missions, role, userProfile, handleExportExcel }: { 
   members: Member[], 
   meetings: Meeting[], 
@@ -3443,6 +3538,8 @@ const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, m
         staleGroups={staleGroups.map(x => ({ id: x.group.id, name: x.group.name, last: x.last, missionName: missions.find(m => m.id === x.group.missionId)?.name }))}
         evaded={evadedMembers.map(m => ({ id: m.id, name: m.name, groupName: allGroups.find(g => g.id === (m.groupId || m.ministryId))?.name }))}
       />
+
+      {(isAdmin || role === 'coordinator' || role === 'regional_coordinator') && <PaPlanningCard />}
 
       {/* 1. Member Distribution & Growth Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
