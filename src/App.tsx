@@ -65,6 +65,7 @@ import {
 import type { User } from '@supabase/supabase-js';
 import { readSsoFromUrl } from './lib/ssoUrl';
 import BenfeitorSyncCard from './BenfeitorSyncCard';
+import ComunhaoCard from './ComunhaoCard';
 import { UserProfile, Member, Meeting, Communion, Group, UserRole, Mission, MemberStatus, MemberType, MeetingType, AccessCode, UserAffiliation, FormativeLevel, FORMATIVE_LEVELS_CAL, FORMATIVE_LEVELS_CV } from './types';
 
 // --- Utilities ---
@@ -3738,13 +3739,9 @@ const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, m
         evaded={evadedMembers.map(m => ({ id: m.id, name: m.name, groupName: allGroups.find(g => g.id === (m.groupId || m.ministryId))?.name }))}
       />
 
-      {(isAdmin || role === 'coordinator' || role === 'regional_coordinator') && <PaPlanningCard />}
-
-      {(isAdmin || role === 'coordinator' || role === 'regional_coordinator') && <PoBudgetCard />}
-
-      {(isAdmin || role === 'coordinator' || role === 'regional_coordinator') && <BenfeitorProvidenciaCard />}
-
       {(isAdmin || role === 'coordinator' || role === 'regional_coordinator') && <BenfeitorSyncCard />}
+
+      {(isAdmin || role === 'coordinator' || role === 'regional_coordinator') && <ComunhaoCard />}
 
       {/* 1. Member Distribution & Growth Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
