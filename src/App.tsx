@@ -66,6 +66,7 @@ import type { User } from '@supabase/supabase-js';
 import { readSsoFromUrl } from './lib/ssoUrl';
 import BenfeitorSyncCard from './BenfeitorSyncCard';
 import ComunhaoCard from './ComunhaoCard';
+import GroupCommunionCard from './GroupCommunionCard';
 import { UserProfile, Member, Meeting, Communion, Group, UserRole, Mission, MemberStatus, MemberType, MeetingType, AccessCode, UserAffiliation, FormativeLevel, FORMATIVE_LEVELS_CAL, FORMATIVE_LEVELS_CV } from './types';
 
 // --- Utilities ---
@@ -697,7 +698,8 @@ export default function App() {
       ministryId: m.ministry_id, 
       formativeLevel: m.formative_level,
       birthDate: wrapDate(m.birth_date), 
-      joinedAt: wrapDate(m.joined_at) 
+      joinedAt: wrapDate(m.joined_at),
+      leftAt: wrapDate(m.left_at)
     })));
   };
 
@@ -3424,6 +3426,7 @@ const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, m
   const [startMonth, setStartMonth] = useState<string>(format(subMonths(new Date(), 1), 'yyyy-MM'));
   const [endMonth, setEndMonth] = useState<string>(format(new Date(), 'yyyy-MM'));
   const [communionType, setCommunionType] = useState<'grupo' | 'celula'>('grupo');
+  const [growthFull, setGrowthFull] = useState(false);
 
   // If user is not admin, force their filters
   const currentRegional = isAdmin ? selectedRegional : (userProfile.regional || 'all');
@@ -3601,15 +3604,31 @@ const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, m
           };
         });
 
-  // Line chart data: Members count over time (last 6 months)
-  const lineChartData = Array.from({ length: 6 }).map((_, i) => {
-    const d = subMonths(new Date(), 5 - i);
+  // Line chart data: Members count over time (últimos 6 meses ou todo o período registrado, ao clicar)
+  const growthMonthsCount = (() => {
+    if (!growthFull) return 6;
+    const nowD = new Date();
+    let earliest: Date | null = null;
+    for (const m of filteredMembers) {
+      const jd = safeToDate(m.joinedAt);
+      if (jd && (!earliest || jd < earliest)) earliest = jd;
+    }
+    if (!earliest) return 6;
+    const n = (nowD.getFullYear() - earliest.getFullYear()) * 12 + (nowD.getMonth() - earliest.getMonth()) + 1;
+    return Math.min(Math.max(n, 6), 120);
+  })();
+  const lineChartData = Array.from({ length: growthMonthsCount }).map((_, i) => {
+    const d = subMonths(new Date(), growthMonthsCount - 1 - i);
     const monthStr = format(d, 'yyyy-MM');
-    const label = format(d, 'MMM', { locale: ptBR });
+    const label = growthFull ? format(d, "MMM/yy", { locale: ptBR }) : format(d, 'MMM', { locale: ptBR });
     
     // For this demo, we'll filter members who joined before or during this month
     // In a real app, you'd track historical status
-    const count = obraMembers.filter(m => {
+    // Conta quem já tinha entrado até o mês e ainda não tinha saído (quem sai no mês já não conta nele,
+    // como no Resumo da Planilha da Providência). Sem data de saída, "desligado" fica de fora de todos os meses.
+    const count = filteredMembers.filter(m => {
+      const leftDate = safeToDate(m.leftAt);
+      if (leftDate ? format(leftDate, 'yyyy-MM') <= monthStr : m.status === 'desligado') return false;
       const joinedDate = safeToDate(m.joinedAt);
       if (!joinedDate) return true; // Show members with missing dates
       return format(joinedDate, 'yyyy-MM') <= monthStr;
@@ -3829,16 +3848,28 @@ const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, m
         {/* Growth Chart Section */}
         <div className="bg-white p-8 rounded-[3rem] shadow-sm border border-gray-100 relative overflow-hidden group">
           <div className="absolute top-0 right-0 w-48 h-48 -mr-24 -mt-24 bg-indigo-600/5 rounded-full blur-3xl" />
-          <div className="flex items-center justify-between mb-8 relative z-10">
+          <div className="flex items-center justify-between mb-8 relative z-10 gap-3">
             <div>
               <h3 className="text-xl font-black text-gray-900 flex items-center gap-3">
                 <TrendingUp className="w-5 h-5 text-indigo-600" />
                 Crescimento Global
               </h3>
-              <p className="text-gray-400 text-[9px] font-bold uppercase tracking-widest mt-1">Evolução Mensal (Obra + CV + Cal)</p>
+              <p className="text-gray-400 text-[9px] font-bold uppercase tracking-widest mt-1">
+                Evolução Mensal (Obra + CV + Cal) · {growthFull ? 'Todo o período' : 'Últimos 6 meses'}
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setGrowthFull(v => !v)}
+              className="shrink-0 text-[10px] font-black uppercase tracking-widest text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-3 py-2 rounded-xl transition-colors"
+            >
+              {growthFull ? 'Últimos 6 meses' : 'Ver tudo'}
+            </button>
           </div>
-          <div className="h-[250px] w-full relative z-10">
+          <div
+            className="h-[250px] w-full relative z-10"
+            onDoubleClick={() => setGrowthFull(v => !v)}
+          >
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={lineChartData}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
@@ -3848,6 +3879,8 @@ const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, m
                   tickLine={false} 
                   tick={{ fill: '#9ca3af', fontSize: 10, fontWeight: 800 }}
                   dy={10}
+                  interval={growthFull ? 'preserveStartEnd' : 0}
+                  minTickGap={growthFull ? 24 : 5}
                 />
                 <YAxis 
                   axisLine={false} 
@@ -3862,7 +3895,7 @@ const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, m
                   dataKey="total" 
                   stroke="#6a2aa8" 
                   strokeWidth={4} 
-                  dot={{ r: 6, fill: '#6a2aa8', strokeWidth: 2, stroke: '#fff' }}
+                  dot={growthFull && growthMonthsCount > 12 ? false : { r: 6, fill: '#6a2aa8', strokeWidth: 2, stroke: '#fff' }}
                   activeDot={{ r: 8 }}
                 />
               </LineChart>
@@ -5307,24 +5340,10 @@ const GroupDashboardView = ({ group, members, meetings, communions, users, onClo
           <p className="mt-3 text-[10px] font-black text-gray-400 uppercase tracking-widest">Média de {avgAttendance} membros em {groupMeetings.length} encontros</p>
         </div>
 
-        <div className="bg-white p-8 rounded-[2.5rem] border border-gray-100 shadow-sm">
-          <div className="flex items-center gap-4 mb-6">
-            <div className="w-12 h-12 bg-pink-50 text-pink-600 rounded-2xl flex items-center justify-center">
-              <Heart className="w-6 h-6" />
-            </div>
-            <div>
-              <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Comunhão (Mês)</p>
-              <p className="font-black text-gray-900">{communionPercentage}%</p>
-            </div>
-          </div>
-          <div className="h-2 w-full bg-gray-50 rounded-full overflow-hidden">
-            <div 
-              className="h-full bg-pink-500 transition-all duration-1000" 
-              style={{ width: `${communionPercentage}%` }}
-            />
-          </div>
-          <p className="mt-3 text-[10px] font-black text-gray-400 uppercase tracking-widest">{membersWithCommunionThisMonth} de {activeMembers} membros ativos</p>
-        </div>
+        <GroupCommunionCard
+          groupId={group.id}
+          fallback={{ percentage: communionPercentage, count: membersWithCommunionThisMonth, total: activeMembers }}
+        />
       </div>
 
       <div className="bg-white rounded-[3rem] border border-gray-100 shadow-sm overflow-hidden">
