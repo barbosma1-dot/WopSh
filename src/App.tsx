@@ -3025,6 +3025,91 @@ export default function App() {
 
 // --- Sub-views ---
 
+const AttentionPanel = ({ upcoming, staleGroups, evaded }: {
+  upcoming: { id: string, theme: string, date: number, groupName?: string }[],
+  staleGroups: { id: string, name: string, last: number, missionName?: string }[],
+  evaded: { id: string, name: string, groupName?: string }[]
+}) => {
+  const MAX = 5;
+  const cards = [
+    {
+      key: 'upcoming',
+      title: 'Reuniões nos próximos 7 dias',
+      icon: Calendar,
+      tone: 'text-indigo-600',
+      bg: 'bg-indigo-50',
+      count: upcoming.length,
+      empty: 'Nenhuma reunião marcada para esta semana.',
+      items: upcoming.slice(0, MAX).map(u => ({
+        id: u.id,
+        title: u.theme,
+        sub: `${format(new Date(u.date), "dd/MM (EEE)", { locale: ptBR })}${u.groupName ? ' · ' + u.groupName : ''}`
+      }))
+    },
+    {
+      key: 'stale',
+      title: 'Grupos sem reunião há mais de 30 dias',
+      icon: AlertCircle,
+      tone: 'text-amber-600',
+      bg: 'bg-amber-50',
+      count: staleGroups.length,
+      empty: 'Todos os grupos tiveram reunião no último mês.',
+      items: staleGroups.slice(0, MAX).map(g => ({
+        id: g.id,
+        title: g.name,
+        sub: `${g.last ? 'Última reunião em ' + format(new Date(g.last), 'dd/MM/yyyy') : 'Nunca teve reunião'}${g.missionName ? ' · ' + g.missionName : ''}`
+      }))
+    },
+    {
+      key: 'evaded',
+      title: 'Membros evadidos',
+      icon: Users,
+      tone: 'text-orange-600',
+      bg: 'bg-orange-50',
+      count: evaded.length,
+      empty: 'Nenhum membro evadido.',
+      items: evaded.slice(0, MAX).map(m => ({
+        id: m.id,
+        title: m.name,
+        sub: m.groupName || 'Sem grupo'
+      }))
+    }
+  ];
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {cards.map(card => (
+        <div key={card.key} className="bg-white p-8 rounded-[3rem] shadow-sm border border-gray-100 flex flex-col">
+          <div className="flex items-start justify-between gap-4 mb-5">
+            <div className="flex items-center gap-3">
+              <div className={`w-10 h-10 ${card.bg} ${card.tone} rounded-xl flex items-center justify-center shrink-0`}>
+                <card.icon className="w-5 h-5" />
+              </div>
+              <h3 className="text-sm font-black text-gray-900 leading-tight">{card.title}</h3>
+            </div>
+            <span className={`text-3xl font-black tracking-tighter ${card.count > 0 && card.key !== 'upcoming' ? card.tone : 'text-gray-900'}`}>{card.count}</span>
+          </div>
+          {card.items.length === 0 ? (
+            <p className="text-xs text-gray-400 font-medium">{card.empty}</p>
+          ) : (
+            <ul className="space-y-3">
+              {card.items.map(item => (
+                <li key={item.id} className="min-w-0">
+                  <p className="text-sm font-black text-gray-900 truncate">{item.title}</p>
+                  <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest truncate">{item.sub}</p>
+                </li>
+              ))}
+              {card.count > MAX && (
+                <li className="text-[10px] text-gray-400 font-black uppercase tracking-widest">+ {card.count - MAX} outros</li>
+              )}
+            </ul>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+};
+
 const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, missions, role, userProfile, handleExportExcel }: { 
   members: Member[], 
   meetings: Meeting[], 
@@ -3130,11 +3215,25 @@ const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, m
       const mMonth = format(d, 'yyyy-MM');
       return mMonth >= startMonth && mMonth <= endMonth;
     });
-    if (meetingsInPeriod.length === 0 || activeMembersCount === 0) return "0%";
-    
-    const totalAttendance = meetingsInPeriod.reduce((acc, m) => acc + (m.attendance?.length || 0), 0);
-    const possibleAttendance = meetingsInPeriod.length * activeMembersCount;
-    return `${((totalAttendance / possibleAttendance) * 100).toFixed(1)}%`;
+    if (meetingsInPeriod.length === 0) return "0%";
+
+    // Cada reunião espera apenas os membros ativos do seu grupo/ministério
+    // (reunião sem grupo, como assembleia, espera todos os ativos do filtro).
+    const activeInScope = filteredMembers.filter(mem => activeStatuses.includes(mem.status));
+    let attended = 0;
+    let possible = 0;
+    for (const m of meetingsInPeriod) {
+      const target = m.groupId || m.ministryId;
+      const audience = target
+        ? activeInScope.filter(mem => mem.groupId === target || mem.ministryId === target)
+        : activeInScope;
+      if (audience.length === 0) continue;
+      const audienceIds = new Set(audience.map(mem => mem.id));
+      possible += audience.length;
+      attended += (m.attendance || []).filter(id => audienceIds.has(id)).length;
+    }
+    if (possible === 0) return "0%";
+    return `${((attended / possible) * 100).toFixed(1)}%`;
   };
 
   const getMonthsInRange = (start: string, end: string) => {
@@ -3227,6 +3326,36 @@ const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, m
     return { name: label, total: count };
   });
 
+  // Bloco "Atenção": o que precisa de ação agora, dentro do escopo e dos filtros
+  const isScopeWide = isAdmin || userProfile.role === 'coordinator' || userProfile.role === 'regional_coordinator';
+  const scopedGroups = allGroups.filter(g => {
+    if (currentMissionId !== 'all') {
+      if (g.missionId !== currentMissionId) return false;
+    } else if (currentRegional !== 'all') {
+      if (!missionIdsInRegional.includes(g.missionId)) return false;
+    }
+    return isScopeWide || g.id === userProfile.groupId;
+  });
+  const nowTime = Date.now();
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const upcomingMeetings = filteredMeetings
+    .map(m => ({ meeting: m, time: safeToDate(m.date)?.getTime() || 0 }))
+    .filter(x => x.time >= startOfToday.getTime() && x.time < startOfToday.getTime() + 7 * DAY_MS)
+    .sort((x, y) => x.time - y.time);
+  const staleGroups = scopedGroups
+    .map(g => {
+      const times = filteredMeetings
+        .filter(m => m.groupId === g.id || m.ministryId === g.id)
+        .map(m => safeToDate(m.date)?.getTime() || 0)
+        .filter(t => t > 0 && t <= nowTime);
+      return { group: g, last: times.length ? Math.max(...times) : 0 };
+    })
+    .filter(x => x.last === 0 || nowTime - x.last > 30 * DAY_MS)
+    .sort((x, y) => x.last - y.last);
+  const evadedMembers = filteredMembers.filter(m => m.status === 'evadido');
+
   const stats = [
     { label: 'Total de Membros', value: obraMembers.length, icon: Users, color: 'text-blue-600', bg: 'bg-blue-50' },
     { label: 'Membros Ativos', value: activeMembersCount, icon: TrendingUp, color: 'text-green-600', bg: 'bg-green-50' },
@@ -3311,6 +3440,12 @@ const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, m
           </button>
         </div>
       </header>
+
+      <AttentionPanel
+        upcoming={upcomingMeetings.map(x => ({ id: x.meeting.id, theme: x.meeting.theme, date: x.time, groupName: allGroups.find(g => g.id === (x.meeting.groupId || x.meeting.ministryId))?.name }))}
+        staleGroups={staleGroups.map(x => ({ id: x.group.id, name: x.group.name, last: x.last, missionName: missions.find(m => m.id === x.group.missionId)?.name }))}
+        evaded={evadedMembers.map(m => ({ id: m.id, name: m.name, groupName: allGroups.find(g => g.id === (m.groupId || m.ministryId))?.name }))}
+      />
 
       {/* 1. Member Distribution & Growth Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
