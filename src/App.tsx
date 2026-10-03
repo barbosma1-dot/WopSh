@@ -49,6 +49,7 @@ import { ptBR } from 'date-fns/locale';
 import ReactQuill from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
 import { supabase } from './supabase';
+import { BrandMark, BrandLogo } from './brand';
 import * as XLSX from 'xlsx';
 import { 
   LineChart, 
@@ -289,12 +290,10 @@ const Navbar = ({ user, onLogout, onProfileClick, onMenuClick }: {
       >
         <Menu className="w-6 h-6" />
       </button>
-      <div className="w-11 h-11 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shadow-xl shadow-indigo-100 transform hover:rotate-12 transition-transform">
-        <Heart className="w-6 h-6 fill-current" />
-      </div>
+      <BrandMark size={44} />
       <div className="hidden sm:block">
-        <h1 className="text-2xl font-black text-gray-900 tracking-tighter">Way of peace</h1>
-        <p className="text-[10px] font-black text-indigo-600 uppercase tracking-[0.2em] -mt-1">WOP System</p>
+        <h1 className="text-2xl font-black text-gray-900 tracking-tighter">WOP Sh</h1>
+        <p className="text-[10px] font-black text-indigo-600 uppercase tracking-[0.2em] -mt-1">Way of Peace</p>
       </div>
     </div>
     <div className="flex items-center gap-4">
@@ -392,10 +391,8 @@ const Sidebar = ({ activeTab, setActiveTab, role, isOpen, onClose }: {
             >
               <div className="p-8 border-b border-gray-100 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-indigo-100">
-                    <Heart className="w-6 h-6 fill-current" />
-                  </div>
-                  <h1 className="text-xl font-black text-gray-900 tracking-tighter">Way of peace</h1>
+                  <BrandMark size={40} />
+                  <h1 className="text-xl font-black text-gray-900 tracking-tighter">WOP Sh</h1>
                 </div>
                 <button onClick={onClose} className="p-2 text-gray-400 hover:bg-gray-50 rounded-full transition-all">
                   <X className="w-6 h-6" />
@@ -1771,7 +1768,7 @@ export default function App() {
         <div className="flex flex-col items-center gap-4">
             <div className="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
             <p className="text-gray-500 font-medium animate-pulse">
-              Iniciando Way of peace (WOP)...
+              Iniciando WOP Sh...
             </p>
             <div className="mt-20 flex flex-col items-center gap-4">
               <div className="flex flex-col gap-2 w-64">
@@ -3564,9 +3561,9 @@ const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, m
                 <Line 
                   type="monotone" 
                   dataKey="total" 
-                  stroke="#4f46e5" 
+                  stroke="#6a2aa8" 
                   strokeWidth={4} 
-                  dot={{ r: 6, fill: '#4f46e5', strokeWidth: 2, stroke: '#fff' }}
+                  dot={{ r: 6, fill: '#6a2aa8', strokeWidth: 2, stroke: '#fff' }}
                   activeDot={{ r: 8 }}
                 />
               </LineChart>
@@ -7091,10 +7088,10 @@ const LoginView = ({ onEmailLogin, onSwitchToRegister, isLoggingIn, onMagicLink 
         <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500" />
         
         <div className="text-center mb-10">
-          <div className="w-16 h-16 bg-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-xl shadow-indigo-100 transform -rotate-6">
-            <Heart className="text-white w-8 h-8 fill-current" />
+          <div className="flex justify-center mb-6">
+            <BrandLogo size={168} />
           </div>
-          <h1 className="text-4xl font-black text-gray-900 tracking-tighter italic">Way of peace</h1>
+          <h1 className="sr-only">WOP Sh — Way of Peace</h1>
           <p className="text-gray-500 mt-2 font-medium">Gestão Ministerial Profissional</p>
         </div>
 
