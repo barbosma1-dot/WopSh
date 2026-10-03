@@ -2,6 +2,9 @@ import React, { StrictMode, Component, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { registerServiceWorker } from './lib/pwa';
+
+registerServiceWorker();
 
 // Erro global para depuração em tempo real
 window.onerror = (message, source, lineno, colno, error) => {

@@ -63,7 +63,8 @@ import {
   Bar
 } from 'recharts';
 import type { User } from '@supabase/supabase-js';
-import { UserProfile, Member, Meeting, Communion, Group, OperationType, UserRole, Mission, MemberStatus, MemberType, MeetingType, AccessCode, UserAffiliation, FormativeLevel, FORMATIVE_LEVELS_CAL, FORMATIVE_LEVELS_CV } from './types';
+import { readSsoFromUrl } from './lib/ssoUrl';
+import { UserProfile, Member, Meeting, Communion, Group, UserRole, Mission, MemberStatus, MemberType, MeetingType, AccessCode, UserAffiliation, FormativeLevel, FORMATIVE_LEVELS_CAL, FORMATIVE_LEVELS_CV } from './types';
 
 // --- Utilities ---
 // Tarefa 01: o papel de administrador vem SOMENTE de profiles.role no banco.
@@ -807,7 +808,7 @@ export default function App() {
     
     // SÓ fecha se for explicitamente a janela de popup aberta pelo app
     if (window.name === 'supabase_auth' && window.opener && hasAuthData) {
-      window.opener.postMessage('auth_complete', '*');
+      window.opener.postMessage('auth_complete', window.location.origin); // só a própria origem
       window.close();
     }
   }, []);
@@ -851,6 +852,7 @@ export default function App() {
     let unsubscribeProfile: (() => void) | null = null;
 
     const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return; // ignora outras origens
       if (event.data === 'auth_complete') {
         supabase.auth.getSession().then(({ data: { session }, error }) => {
           if (error) {
@@ -963,37 +965,17 @@ export default function App() {
       }
     };
 
-    const cleanUrl = () => {
-      try {
-        const url = new URL(window.location.href);
-        url.searchParams.delete('access_token');
-        url.searchParams.delete('refresh_token');
-        if (url.hash) {
-          const hashParams = new URLSearchParams(url.hash.substring(1));
-          if (hashParams.has('access_token') || hashParams.has('refresh_token')) {
-            hashParams.delete('access_token');
-            hashParams.delete('refresh_token');
-            const newHash = hashParams.toString();
-            url.hash = newHash ? `#${newHash}` : '';
-          }
-        }
-        window.history.replaceState({}, document.title, url.toString());
-      } catch (err) {
-        console.error("Erro ao limpar a URL:", err);
-      }
-    };
-
     const setupAuth = async () => {
       try {
-        // SSO via URL Params (hash ou query string)
-        const searchParams = new URLSearchParams(window.location.search);
-        let hashParams = new URLSearchParams();
-        if (window.location.hash) {
-          hashParams = new URLSearchParams(window.location.hash.substring(1));
+        // SSO/OAuth: tokens só são aceitos no fragmento (#). Token na query string (?)
+        // é ignorado e removido da URL (Tarefa 11). A URL é limpa antes de qualquer chamada de rede.
+        const sso = readSsoFromUrl(window.location.href);
+        if (sso.cleanHref) {
+          window.history.replaceState(window.history.state, document.title, sso.cleanHref);
+          if (sso.ignoredQueryTokens) console.warn("Token na query string ignorado e removido da URL.");
         }
-
-        const accessToken = hashParams.get('access_token') || searchParams.get('access_token');
-        const refreshToken = hashParams.get('refresh_token') || searchParams.get('refresh_token');
+        const accessToken = sso.access_token;
+        const refreshToken = sso.refresh_token;
 
         if (accessToken && refreshToken) {
           console.log("SSO detectado na URL. Tentando autenticar...");
@@ -1004,7 +986,6 @@ export default function App() {
 
           if (!ssoError && data?.session) {
             console.log("SSO autenticado com sucesso!");
-            cleanUrl();
             await handleAuthChange(data.session.user);
             const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
               console.log("Auth Event (SSO):", event);
@@ -1013,7 +994,6 @@ export default function App() {
             return subscription;
           } else {
             console.error("Falha na autenticação SSO:", ssoError);
-            cleanUrl();
           }
         }
 

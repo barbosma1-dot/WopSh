@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+.dev.vars
+db_dump*.json
+*.dump
+*.sql.bak
+*.pem

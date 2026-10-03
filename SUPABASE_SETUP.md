@@ -174,7 +174,7 @@ BEGIN
     new.email, 
     COALESCE(new.raw_user_meta_data->>'full_name', split_part(new.email, '@', 1)),
     new.raw_user_meta_data->>'avatar_url',
-    CASE WHEN new.email = 'barbosma4@gmail.com' THEN 'admin' ELSE 'member' END
+    'member' -- ninguém vira admin por e-mail: o papel admin só é atribuído no banco (profiles.role)
   );
   RETURN new;
 END;
