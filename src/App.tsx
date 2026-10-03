@@ -3202,6 +3202,112 @@ function PaPlanningCard() {
   );
 }
 
+// ===== Integração PO (Tarefa 09) — somente leitura, via servidor =====
+type PoMissionBudget = {
+  mission_name: string;
+  regional_name: string | null;
+  wop_mission_id: string | null;
+  revenue_planned: number;
+  revenue_actual: number;
+  expense_planned: number;
+  expense_actual: number;
+  events: number;
+};
+
+const poBrl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+function PoBudgetCard() {
+  const [year, setYear] = useState<number>(new Date().getFullYear());
+  const [loading, setLoading] = useState(true);
+  const [hidden, setHidden] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [rows, setRows] = useState<PoMissionBudget[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const res = await fetch(`/api/integrations/po/budget?year=${year}`, {
+          headers: { Authorization: `Bearer ${session?.access_token}` }
+        });
+        const body = await res.json().catch(() => null);
+        if (!alive) return;
+        if (!body) setHidden(true);
+        else if (res.ok) setRows(Array.isArray(body.missions) ? body.missions : []);
+        else if (res.status === 403 || res.status === 503 || res.status === 404) setHidden(true);
+        else setError(body.error || 'Não foi possível consultar o PO.');
+      } catch {
+        if (alive) setHidden(true);
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, [year]);
+
+  if (hidden) return null;
+
+  const thisYear = new Date().getFullYear();
+  const yearOptions = [thisYear - 1, thisYear, thisYear + 1];
+
+  return (
+    <div className="bg-white p-6 rounded-[2rem] border border-gray-100 shadow-sm space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-black text-gray-900 tracking-tight">Orçamento (PO Shalom)</h3>
+          <p className="text-xs font-bold text-gray-400">Receitas e despesas dos eventos por missão em {year}</p>
+        </div>
+        <select value={year} onChange={e => setYear(Number(e.target.value))} className="text-xs font-bold px-2 py-1 rounded-lg border border-gray-200 bg-white">
+          {yearOptions.map(y => <option key={y} value={y}>{y}</option>)}
+        </select>
+      </div>
+      {loading && <p className="text-xs font-bold text-gray-400">Carregando dados do PO…</p>}
+      {error && <p className="text-xs font-bold text-amber-600">{error}</p>}
+      {!loading && !error && rows.length === 0 && (
+        <p className="text-xs font-bold text-gray-400">Nenhuma missão do PO corresponde às suas missões no Wop (o vínculo é pelo nome da missão).</p>
+      )}
+      {!loading && rows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="text-[10px] uppercase tracking-widest text-gray-400">
+                <th className="py-2 pr-4 font-black">Missão</th>
+                <th className="py-2 pr-4 font-black text-right">Receita prevista</th>
+                <th className="py-2 pr-4 font-black text-right">Receita realizada</th>
+                <th className="py-2 pr-4 font-black text-right">Despesa prevista</th>
+                <th className="py-2 pr-4 font-black text-right">Despesa realizada</th>
+                <th className="py-2 font-black text-right">Resultado realizado</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(r => {
+                const resultado = r.revenue_actual - r.expense_actual;
+                return (
+                  <tr key={r.mission_name} className="border-t border-gray-50">
+                    <td className="py-2 pr-4 font-bold text-gray-700">
+                      {r.mission_name}
+                      {!r.wop_mission_id && <span className="ml-2 text-[9px] font-black uppercase text-amber-600">sem missão no Wop</span>}
+                    </td>
+                    <td className="py-2 pr-4 text-right font-bold text-gray-600">{poBrl(r.revenue_planned)}</td>
+                    <td className="py-2 pr-4 text-right font-bold text-gray-600">{poBrl(r.revenue_actual)}</td>
+                    <td className="py-2 pr-4 text-right font-bold text-gray-600">{poBrl(r.expense_planned)}</td>
+                    <td className="py-2 pr-4 text-right font-bold text-gray-600">{poBrl(r.expense_actual)}</td>
+                    <td className={`py-2 text-right font-black ${resultado < 0 ? 'text-rose-600' : 'text-indigo-600'}`}>{poBrl(resultado)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="text-[10px] font-bold text-gray-400">Só totais por missão; sem lançamentos individuais nem dados de pessoas.</p>
+    </div>
+  );
+}
+
 const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, missions, role, userProfile, handleExportExcel }: { 
   members: Member[], 
   meetings: Meeting[], 
@@ -3540,6 +3646,8 @@ const Dashboard = ({ members, meetings, communions, isAdmin, group, allGroups, m
       />
 
       {(isAdmin || role === 'coordinator' || role === 'regional_coordinator') && <PaPlanningCard />}
+
+      {(isAdmin || role === 'coordinator' || role === 'regional_coordinator') && <PoBudgetCard />}
 
       {/* 1. Member Distribution & Growth Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
