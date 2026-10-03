@@ -82,6 +82,7 @@ export interface Member {
   missionId?: string;
   regional?: string;
   joinedAt?: any;
+  leftAt?: any;
 }
 
 export type MeetingType = 'formação' | 'oração' | 'assembleia' | 'convivência/lazer';
