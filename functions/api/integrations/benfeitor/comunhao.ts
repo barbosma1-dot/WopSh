@@ -1,6 +1,7 @@
 // GET /api/integrations/benfeitor/comunhao?year=2026
 // O Benfeitor informa só QUEM fez a comunhão de bens e em que meses (sem valores).
-// O Wop faz a conta: por tipo de participante (obra, CAL, CV), quantos fizeram ou não em cada mês.
+// O Wop faz a conta: por tipo de participante (obra, CAL, CV), quantos ATIVOS fizeram ou não em cada mês.
+// Inativos (desligado/evadido) ficam fora da porcentagem.
 // Só lê participantes que vieram do Benfeitor (ext_source = 'benfeitor') e que o RLS do Wop deixa o usuário ver.
 import { benfeitorConfigured, saoPauloYearMonth, type BenfeitorEnv } from "../_benfeitor";
 import { parseYear } from "../_po";
@@ -86,25 +87,41 @@ export async function benfeitorComunhao(
       }
     }
 
-    // Conta: por tipo e situação (ativos / inativos), 12 meses
+    // Conta: só ATIVOS entram na porcentagem (frequente ou flutuante). Inativos são apenas contados à parte.
+    // Tipos do banco do Wop: 'obra', 'postulante' (= CAL) e 'membro da comunidade' (= CV).
     type Cell = { total: number; fez: number[] };
     const blank = (): Cell => ({ total: 0, fez: Array(12).fill(0) });
-    const byType = new Map<string, { ativos: Cell; inativos: Cell }>();
+    const groupOf = (t: unknown): "obra" | "CAL" | "CV" | "outro" => {
+      const v = String(t ?? "").trim().toLowerCase();
+      if (v === "obra") return "obra";
+      if (v === "postulante" || v === "cal") return "CAL";
+      if (v === "membro da comunidade" || v === "cv") return "CV";
+      return "outro";
+    };
+    const byType = new Map<string, { ativos: Cell; inativos_total: number }>();
+    const geral = blank();
     for (const m of members) {
       if (!m.ext_id) continue;
-      const t = String(m.type ?? "outro");
-      const bucket = byType.get(t) ?? { ativos: blank(), inativos: blank() };
-      const cell = ACTIVE.has(String(m.status)) ? bucket.ativos : bucket.inativos;
-      cell.total++;
-      const did = months.get(String(m.ext_id));
-      if (did) for (const n of did) cell.fez[n - 1]++;
+      const t = groupOf(m.type);
+      const bucket = byType.get(t) ?? { ativos: blank(), inativos_total: 0 };
       byType.set(t, bucket);
+      if (!ACTIVE.has(String(m.status))) {
+        bucket.inativos_total++;
+        continue;
+      }
+      const did = months.get(String(m.ext_id));
+      for (const cell of [bucket.ativos, geral]) {
+        cell.total++;
+        if (did) for (const n of did) cell.fez[n - 1]++;
+      }
     }
+    const ORDER = ["obra", "CAL", "CV", "outro"];
     const types = [...byType.entries()]
-      .map(([type, v]) => ({ type, ativos: v.ativos, inativos: v.inativos }))
-      .sort((a, b) => a.type.localeCompare(b.type));
+      .map(([type, v]) => ({ type, ativos: v.ativos, inativos_total: v.inativos_total }))
+      .sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type));
+    const inativosTotal = types.reduce((n, t) => n + t.inativos_total, 0);
 
-    return { status: 200, body: { year, current_month: year === today.year ? today.month : 12, types, generated_at: now.toISOString() } };
+    return { status: 200, body: { year, current_month: year === today.year ? today.month : 12, geral, inativos_total: inativosTotal, types, generated_at: now.toISOString() } };
   } catch {
     return { status: 502, body: { error: "Não foi possível consultar o servidor." } };
   }
