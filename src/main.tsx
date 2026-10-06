@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { registerServiceWorker } from './lib/pwa';
+import { startPoSyncOnLogin } from './lib/poSync';
+import PoSyncAdminButton from './PoSyncAdminButton';
 
 registerServiceWorker();
 
@@ -38,4 +40,15 @@ if (rootElement) {
     errDiv.innerText = "Falha crítica ao montar o aplicativo: " + e.message;
     rootElement.appendChild(errDiv);
   }
+}
+
+// Tarefa 11c: sincronização com o PO no login + botão discreto para admin (falha aqui nunca derruba o app).
+try {
+  startPoSyncOnLogin();
+  const poSyncEl = document.createElement('div');
+  poSyncEl.id = 'po-sync-root';
+  document.body.appendChild(poSyncEl);
+  createRoot(poSyncEl).render(<PoSyncAdminButton />);
+} catch (error) {
+  console.error('PO sync não iniciado:', error);
 }
