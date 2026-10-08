@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { supabase } from '../supabase';
 import { shouldReloadAfterSync } from './poSyncReload';
 
 export { shouldReloadAfterSync };
@@ -13,19 +13,12 @@ export interface PoSyncResult {
   me_changed?: boolean;
   users_changed?: number;
   catalog_changed?: number;
-  source?: string;
-  dry_run?: boolean;
-  users?: { changed?: number; demoted?: number; promoted?: number; scope_only?: number };
-  demoted_sample?: Array<{ user_id: string; de: string; para: string }>;
-  catalog_renames?: number;
-  catalog_unmapped?: { regional?: number; mission?: number; sector?: number; mapeadas?: number };
-  applied?: { users_absent_in_wop?: number; catalog_changed?: number; users_changed?: number };
 }
 
-export async function triggerPoSync(opts: { force?: boolean; full?: boolean; dry?: boolean } = {}): Promise<PoSyncResult> {
+export async function triggerPoSync(opts: { force?: boolean; full?: boolean } = {}): Promise<PoSyncResult> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session?.access_token) return { error: 'sem_sessao' };
-  const qs = opts.dry ? '?dry=1' : opts.full ? '?full=1' : opts.force ? '?force=1' : '';
+  const qs = opts.full ? '?full=1' : opts.force ? '?force=1' : '';
   try {
     const r = await fetch(`/api/integrations/po/sync${qs}`, {
       method: 'POST',
