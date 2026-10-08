@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { supabase } from './supabase';
 import { triggerPoSync, shouldReloadAfterSync } from './lib/poSync';
+import HubAdminPanel from './HubAdminPanel';
 
-// Botão discreto, só para admin do Wop: "Sincronizar agora" e "Ressincronizar tudo" com o PO.
+// Botões discretos, só para admin do Wop: "Sync PO" (sincronizar/ressincronizar com o PO) e "Hub" (painel de gestão central, T4a).
 export default function PoSyncAdminButton() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState('');
+  const [hubOpen, setHubOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -52,9 +54,15 @@ export default function PoSyncAdminButton() {
           {info && <pre style={{ fontSize: 11, whiteSpace: 'pre-wrap', margin: '8px 0 0', color: '#334155' }}>{info}</pre>}
         </div>
       )}
-      <button style={{ ...btn, background: '#032756', color: '#fff', border: 'none' }} onClick={() => { setOpen(o => !o); if (!open) loadStatus(); }}>
-        Sync PO
-      </button>
+      <div style={{ display: 'flex', gap: 6 }}>
+        <button style={{ ...btn, background: '#032756', color: '#fff', border: 'none' }} onClick={() => { setOpen(o => !o); if (!open) loadStatus(); }}>
+          Sync PO
+        </button>
+        <button style={{ ...btn, background: '#032756', color: '#fff', border: 'none' }} onClick={() => setHubOpen(true)}>
+          Hub
+        </button>
+      </div>
+      {hubOpen && <HubAdminPanel onClose={() => setHubOpen(false)} />}
     </div>
   );
 }
