@@ -3,10 +3,10 @@ import { supabase } from './supabase';
 
 // Painel de gestão central do hub (T4a). Só admin do Wop (o botão que abre este painel já filtra; o banco também).
 // Usa apenas RPCs/tabelas da T3/T4: wop_t3_status, wop_admin_links_*, wop_admin_regional_upsert, wop_admin_sector_upsert,
-// wop_admin_name_divergences, wop_admin_apply_po_name e leitura de wop_regionals / wop_sectors / wop_funcoes / missions.
+// wop_admin_name_divergences, wop_admin_apply_po_name, wop_admin_nivel_list/decide (P3) e leitura de wop_regionals / wop_sectors / wop_funcoes / missions.
 // Nada aqui mostra e-mail.
 
-type Tab = 'status' | 'vinculos' | 'catalogo' | 'nomes';
+type Tab = 'status' | 'vinculos' | 'niveis' | 'catalogo' | 'nomes';
 type Msg = { kind: 'ok' | 'err'; text: string } | null;
 
 const APPS = ['po', 'pa', 'benfeitor', 'portal', 'evansh', 'adoracao'];
@@ -31,6 +31,16 @@ interface UserLink {
   matched_by: string; status: string; proposed_at: string;
 }
 interface Divergence { entity_type: string; canonical_id: string; wop_name: string; po_name: string }
+interface NivelProp {
+  id: number; profile_id: string; nome: string | null; missao: string | null; nivel_agora: string;
+  nivel_atual: string; nivel_proposto: string; base_nivel: string | null; status: string;
+  error_code: string | null; proposed_at: string; decided_at: string | null;
+}
+const NIVEL_LABEL: Record<string, string> = {
+  admin: 'Admin', regional_coordinator: 'Coordenador regional', mission_coordinator: 'Coordenador de missão',
+  sector_coordinator: 'Coordenador de setor', user: 'Usuário'
+};
+const STATUS_LABEL: Record<string, string> = { pending: 'pendente', approved: 'aprovada', rejected: 'rejeitada' };
 
 const IGNORE_KEY = 'wop_hub_nomes_ignorados';
 const readIgnored = (): string[] => {
@@ -117,6 +127,10 @@ export default function HubAdminPanel({ onClose }: { onClose: () => void }) {
   const [entityRows, setEntityRows] = useState<EntityLink[]>([]);
   const [userRows, setUserRows] = useState<UserLink[]>([]);
   const [sel, setSel] = useState<Set<number>>(new Set());
+  // níveis (propostas vindas do Portal)
+  const [nivRows, setNivRows] = useState<NivelProp[]>([]);
+  const [nivStatus, setNivStatus] = useState('pending');
+  const [nivSel, setNivSel] = useState<Set<number>>(new Set());
   // nomes
   const [divs, setDivs] = useState<Divergence[]>([]);
   const [ignored, setIgnored] = useState<string[]>(readIgnored());
@@ -161,9 +175,17 @@ export default function HubAdminPanel({ onClose }: { onClose: () => void }) {
     setDivs((data || []) as Divergence[]);
   }, []);
 
+  const loadNiveis = useCallback(async () => {
+    const { data, error } = await supabase.rpc('wop_admin_nivel_list', { p_status: nivStatus, p_limit: 200 });
+    if (error) { fail(error); return; }
+    setNivSel(new Set());
+    setNivRows((data || []) as NivelProp[]);
+  }, [nivStatus]);
+
   useEffect(() => { loadCatalog(); }, [loadCatalog]);
   useEffect(() => { setMsg(null); if (tab === 'status') loadStatus(); if (tab === 'nomes') loadDivs(); }, [tab, loadStatus, loadDivs]);
   useEffect(() => { if (tab === 'vinculos') loadLinks(); }, [tab, loadLinks]);
+  useEffect(() => { if (tab === 'niveis') loadNiveis(); }, [tab, loadNiveis]);
 
   const nameOf = useCallback((type: string, id: string | null): string => {
     if (!id) return '—';
@@ -220,6 +242,23 @@ export default function HubAdminPanel({ onClose }: { onClose: () => void }) {
   const toggle = (id: number) => setSel(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const rows = kind === 'entity' ? entityRows : userRows;
   const allSelected = rows.length > 0 && sel.size === rows.length;
+
+  // ----- ações: níveis -----
+  const toggleNiv = (id: number) => setNivSel(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const pendingNiv = nivRows.filter(r => r.status === 'pending');
+  const allNivSelected = pendingNiv.length > 0 && pendingNiv.every(r => nivSel.has(r.id));
+  const decideNiveis = async (approve: boolean) => {
+    const ids = Array.from(nivSel);
+    if (!ids.length) { fail('Nada selecionado.'); return; }
+    if (approve && !window.confirm(`Aprovar ${ids.length} mudança(s) de nível? O nível será alterado no Wop agora.`)) return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc('wop_admin_nivel_decide', { p_ids: ids, p_approve: approve });
+    setBusy(false);
+    if (error) { fail(error); return; }
+    if ((data?.errors ?? 0) > 0) fail(`${data.ok} ok, ${data.errors} com erro. Veja o motivo na proposta que continuou pendente.`);
+    else ok(`${data?.ok ?? 0} ${approve ? 'aprovada(s)' : 'rejeitada(s)'}.`);
+    loadNiveis();
+  };
 
   // ----- ações: catálogo -----
   const saveRegional = async (id: string | null, name: string, active: boolean) => {
@@ -281,7 +320,7 @@ export default function HubAdminPanel({ onClose }: { onClose: () => void }) {
           <button className={btn} onClick={onClose}>Fechar</button>
         </div>
         <div className="flex flex-wrap gap-2 mb-3">
-          {tabBtn('status', 'Status')}{tabBtn('vinculos', 'Vínculos')}{tabBtn('catalogo', 'Catálogo')}{tabBtn('nomes', 'Nomes PO × Wop')}
+          {tabBtn('status', 'Status')}{tabBtn('vinculos', 'Vínculos')}{tabBtn('niveis', 'Níveis')}{tabBtn('catalogo', 'Catálogo')}{tabBtn('nomes', 'Nomes PO × Wop')}
         </div>
         <Banner msg={msg} />
 
@@ -375,6 +414,50 @@ export default function HubAdminPanel({ onClose }: { onClose: () => void }) {
                     <span className="flex-1">
                       <b>{r.display_name || 'Sem nome'}</b> · {APP_LABEL[r.app] || r.app} · <span className="text-xs text-slate-500">{r.status}</span>
                       <div className="text-xs text-slate-600">Id no app: {r.external_user_id} · casado por {r.matched_by}</div>
+                    </span>
+                  </label>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {tab === 'niveis' && (
+          <div className="space-y-3">
+            <div className={`${card} text-xs text-slate-600`}>
+              Mudanças de nível sugeridas pelo Portal Shalom. Nada muda até você aprovar; ao aprovar, o nível é aplicado pelas mesmas regras da edição de usuário. Admin técnico não entra aqui.
+            </div>
+            <div className={`${card} flex flex-wrap items-center gap-2`}>
+              <select className={input} value={nivStatus} onChange={e => setNivStatus(e.target.value)}>
+                <option value="pending">Pendentes</option><option value="approved">Aprovadas</option>
+                <option value="rejected">Rejeitadas</option><option value="all">Todas</option>
+              </select>
+              <button className={btn} onClick={loadNiveis}>Atualizar</button>
+            </div>
+            <div className={card}>
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <label className="text-xs flex items-center gap-1">
+                  <input type="checkbox" checked={allNivSelected} onChange={e => setNivSel(e.target.checked ? new Set(pendingNiv.map(r => r.id)) : new Set())} />
+                  Selecionar pendentes ({pendingNiv.length})
+                </label>
+                <button className={btnMain} disabled={busy || nivSel.size === 0} onClick={() => decideNiveis(true)}>Aprovar ({nivSel.size})</button>
+                <button className={btn} disabled={busy || nivSel.size === 0} onClick={() => decideNiveis(false)}>Rejeitar ({nivSel.size})</button>
+              </div>
+              {nivRows.length === 0 && <div className="text-sm text-slate-500">Nenhuma proposta com esse filtro.</div>}
+              {nivRows.map(r => (
+                <div key={r.id} className="border-t border-slate-100 py-2 text-sm">
+                  <label className="flex items-start gap-2">
+                    <input type="checkbox" className="mt-1" disabled={r.status !== 'pending'} checked={nivSel.has(r.id)} onChange={() => toggleNiv(r.id)} />
+                    <span className="flex-1">
+                      <b>{r.nome || `Perfil ${r.profile_id.slice(0, 8)}`}</b>{r.missao ? ` · ${r.missao}` : ''} · <span className="text-xs text-slate-500">{STATUS_LABEL[r.status] || r.status}</span>
+                      <div className="text-xs text-slate-600">
+                        Agora no Wop: <b>{NIVEL_LABEL[r.nivel_agora] || r.nivel_agora}</b> → proposto: <b>{NIVEL_LABEL[r.nivel_proposto] || r.nivel_proposto}</b>
+                      </div>
+                      {r.status === 'pending' && r.nivel_agora !== r.nivel_atual && (
+                        <div className="text-xs text-amber-700">O nível mudou no Wop depois da proposta (era {NIVEL_LABEL[r.nivel_atual] || r.nivel_atual}).</div>
+                      )}
+                      {r.error_code && <div className="text-xs text-red-700">Última tentativa recusada: {r.error_code}</div>}
+                      <div className="text-xs text-slate-400">Proposta em {new Date(r.proposed_at).toLocaleString('pt-BR')}</div>
                     </span>
                   </label>
                 </div>
