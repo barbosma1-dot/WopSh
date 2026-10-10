@@ -14,8 +14,10 @@ const APP_LABEL: Record<string, string> = {
   po: 'PO', pa: 'PA', benfeitor: 'Benfeitor da Paz', portal: 'Portal Shalom', evansh: 'EvanSh', adoracao: 'Adoração Sh'
 };
 const TYPE_LABEL: Record<string, string> = { regional: 'Regional', mission: 'Missão', sector: 'Setor', funcao: 'Função' };
-const AREAS = ['financeiro', 'apostolico', 'formativo'];
-const AREA_LABEL: Record<string, string> = { financeiro: 'Financeiro', apostolico: 'Apostólico', formativo: 'Formativo' };
+const AREAS = ['financeiro', 'apostolico', 'formativo', 'missionario'];
+const AREA_LABEL: Record<string, string> = {
+  financeiro: 'Financeiro', apostolico: 'Apostólico', formativo: 'Formativo', missionario: 'Missionário (Comunitário)'
+};
 
 interface Regional { id: string; name: string; active: boolean }
 interface Mission { id: string; name: string; regional_id: string | null }
