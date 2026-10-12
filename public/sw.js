@@ -1,7 +1,7 @@
 // WOP Sh — service worker (Tarefa 12)
 // Nunca intercepta /api/*, métodos diferentes de GET nem outras origens (Supabase fica direto na rede):
 // dados autenticados jamais ficam em cache. Só o "casco" do app e os arquivos estáticos são guardados.
-const VERSION = 'v4-perfil-google';
+const VERSION = 'v5-logo-menu';
 const SHELL_CACHE = `wop-sh-shell-${VERSION}`;
 const STATIC_CACHE = `wop-sh-static-${VERSION}`;
 const SHELL_URL = '/';
@@ -9,7 +9,8 @@ const PRECACHE = [
   '/manifest.webmanifest',
   '/icon/icon-192.png',
   '/icon/icon-512.png',
-  '/brand/mark.webp'
+  '/brand/mark.webp',
+  '/brand/wop-logo-round.png'
 ];
 
 self.addEventListener('install', (event) => {
