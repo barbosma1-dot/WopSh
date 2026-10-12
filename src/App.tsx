@@ -1,4 +1,4 @@
-import { ThemeToggle, GoogleLogin } from './kit';
+import { ThemeToggle, GoogleLogin, Modal, ModalActions } from './kit';
 import * as React from 'react';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { 
@@ -279,23 +279,17 @@ const DraggableScrollContainer = ({ children, className = "" }: { children: Reac
 };
 
 const ErrorOverlay = ({ error, reset }: { error: string, reset: () => void }) => (
-  <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-    <motion.div 
-      initial={{ scale: 0.9, opacity: 0 }}
-      animate={{ scale: 1, opacity: 1 }}
-      className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl text-center"
-    >
+  <Modal
+    open
+    onClose={reset}
+    title="Ops! Algo deu errado"
+    footer={<button type="button" className="sh-btn sh-btn-danger" onClick={reset}>Fechar</button>}
+  >
+    <div className="text-center">
       <XCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
-      <h3 className="text-2xl font-bold mb-2">Ops! Algo deu errado</h3>
-      <p className="text-gray-600 mb-6">{error}</p>
-      <button 
-        onClick={reset}
-        className="w-full py-3 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 transition-all"
-      >
-        Fechar
-      </button>
-    </motion.div>
-  </div>
+      <p className="text-gray-600">{error}</p>
+    </div>
+  </Modal>
 );
 
 const Navbar = ({ user, onLogout, onProfileClick, onMenuClick }: { 
@@ -1899,46 +1893,37 @@ export default function App() {
           )}
         </AnimatePresence>
         
-        {showResend && (
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <motion.div 
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl text-center border-t-8 border-indigo-600"
+        <Modal
+          open={showResend}
+          onClose={() => setShowResend(false)}
+          title="E-mail não confirmado"
+          footer={
+            <ModalActions
+              onCancel={() => setShowResend(false)}
+              onConfirm={handleResendConfirmation}
+              confirmLabel={isLoggingIn ? 'Enviando...' : 'Reenviar link'}
+              disabled={isLoggingIn}
+            />
+          }
+        >
+          <div className="text-center">
+            <div className="w-20 h-20 bg-indigo-50 rounded-full flex items-center justify-center mx-auto mb-6">
+              <Clock className="w-10 h-10 text-indigo-600" />
+            </div>
+            <p className="text-gray-500 mb-6 font-medium">
+              Ainda não recebemos a confirmação para <strong>{resendEmail}</strong>.
+              Isso pode demorar alguns minutos ou cair no SPAM.
+            </p>
+            <button
+              type="button"
+              onClick={() => handleMagicLink(resendEmail)}
+              disabled={isLoggingIn}
+              className="sh-btn sh-btn-secondary sh-btn-block"
             >
-              <div className="w-20 h-20 bg-indigo-50 rounded-full flex items-center justify-center mx-auto mb-6">
-                <Clock className="w-10 h-10 text-indigo-600" />
-              </div>
-              <h3 className="text-2xl font-black text-gray-900 mb-2 tracking-tighter">E-mail não confirmado</h3>
-              <p className="text-gray-500 mb-8 font-medium">
-                Ainda não recebemos a confirmação para <strong>{resendEmail}</strong>. 
-                Isso pode demorar alguns minutos ou cair no SPAM. 
-              </p>
-              <div className="space-y-3">
-                <button 
-                  onClick={handleResendConfirmation}
-                  disabled={isLoggingIn}
-                  className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-black uppercase tracking-widest text-sm hover:bg-indigo-700 active:scale-95 transition-all flex items-center justify-center gap-2 shadow-xl shadow-indigo-100"
-                >
-                  {isLoggingIn ? 'Enviando...' : 'Reenviar link de confirmação'}
-                </button>
-                <button 
-                  onClick={() => handleMagicLink(resendEmail)}
-                  disabled={isLoggingIn}
-                  className="w-full py-4 bg-white border-2 border-indigo-100 text-indigo-600 rounded-2xl font-black uppercase tracking-widest text-sm hover:bg-indigo-50 active:scale-95 transition-all flex items-center justify-center gap-2"
-                >
-                  Entrar com Link Mágico
-                </button>
-                <button 
-                  onClick={() => setShowResend(false)}
-                  className="w-full py-2 text-gray-400 font-bold uppercase tracking-widest text-[10px] hover:text-gray-600 transition-all"
-                >
-                  Cancelar e tentar outro e-mail
-                </button>
-              </div>
-            </motion.div>
+              Entrar com Link Mágico
+            </button>
           </div>
-        )}
+        </Modal>
 
         {authMode === 'login' ? (
           <LoginView 
@@ -2995,28 +2980,23 @@ export default function App() {
                 userProfile={userProfile}
               />
             )}
-            {isModalOpen === 'join' && (
-              <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-                <motion.div 
-                  initial={{ scale: 0.9, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl relative"
-                >
-                  <button 
-                    onClick={() => { setIsModalOpen(null); setPendingJoin(null); }}
-                    className="absolute top-4 right-4 p-2 text-gray-400 hover:bg-gray-50 rounded-full transition-all"
-                  >
-                    <X className="w-6 h-6" />
-                  </button>
-                  
+            <Modal
+              open={isModalOpen === 'join'}
+              onClose={() => { setIsModalOpen(null); setPendingJoin(null); }}
+              title={!pendingJoin ? 'Vincular Novo Grupo' : 'Nível Formativo'}
+              footer={
+                <button type="button" className="sh-btn sh-btn-secondary" onClick={() => { setIsModalOpen(null); setPendingJoin(null); }}>
+                  Cancelar
+                </button>
+              }
+            >
                   {!pendingJoin ? (
                     <>
                       <div className="text-center mb-8">
                         <div className="w-16 h-16 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
                           <Key className="w-8 h-8" />
                         </div>
-                        <h3 className="text-2xl font-bold text-gray-900">Vincular Novo Grupo</h3>
-                        <p className="text-gray-500 mt-2">Insira o código de 6 dígitos para se afiliar a um novo grupo ou cargo.</p>
+                        <p className="text-gray-500">Insira o código de 6 dígitos para se afiliar a um novo grupo ou cargo.</p>
                       </div>
                       <div className="space-y-6">
                         <div>
@@ -3045,8 +3025,7 @@ export default function App() {
                         <div className="w-16 h-16 bg-purple-100 text-purple-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
                           <GraduationCap className="w-8 h-8" />
                         </div>
-                        <h3 className="text-2xl font-bold text-gray-900">Nível Formativo</h3>
-                        <p className="text-gray-500 mt-2">Você está entrando na célula <b>{pendingJoin.group.name}</b>. Como membro de comunidade, selecione seu nível formativo.</p>
+                        <p className="text-gray-500">Você está entrando na célula <b>{pendingJoin.group.name}</b>. Como membro de comunidade, selecione seu nível formativo.</p>
                       </div>
                       <div className="space-y-6">
                         <div>
@@ -3068,9 +3047,7 @@ export default function App() {
                       </div>
                     </>
                   )}
-                </motion.div>
-              </div>
-            )}
+            </Modal>
           </AnimatePresence>
         </>
       )}
@@ -6666,16 +6643,23 @@ const AddMemberModal = ({ onClose, onSave, editingItem, groups, missions, isAdmi
   });
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <motion.div 
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: 1, scale: 1 }}
-        className="bg-white rounded-3xl p-8 w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl"
-      >
-        <div className="flex justify-between items-center mb-8">
-          <h2 className="text-3xl font-black text-gray-900">{editingItem ? 'Editar Membro' : 'Novo Membro'}</h2>
-          <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full transition-all"><X size={24} /></button>
-        </div>
+    <Modal
+      open
+      onClose={onClose}
+      title={editingItem ? 'Editar Membro' : 'Novo Membro'}
+      size="lg"
+      footer={
+        <ModalActions
+          onCancel={onClose}
+          onConfirm={() => onSave({
+            ...formData,
+            birthDate: formData.birthDate
+          })}
+          confirmLabel="Salvar"
+          disabled={!formData.name || (isAdmin && !formData.missionId) || (formData.type !== 'obra' && !formData.formativeLevel)}
+        />
+      }
+    >
         
         <div className="flex items-center gap-4 p-4 bg-gray-50 rounded-2xl mb-8">
           <div className="relative group">
@@ -6864,21 +6848,7 @@ const AddMemberModal = ({ onClose, onSave, editingItem, groups, missions, isAdmi
             </div>
           )}
         </div>
-        <div className="mt-10 flex gap-4">
-          <button onClick={onClose} className="flex-1 px-6 py-4 rounded-xl font-bold text-gray-500 hover:bg-gray-100 transition-all">Cancelar</button>
-          <button 
-            disabled={!formData.name || (isAdmin && !formData.missionId) || (formData.type !== 'obra' && !formData.formativeLevel)}
-            onClick={() => onSave({
-              ...formData,
-              birthDate: formData.birthDate
-            })} 
-            className="flex-1 bg-indigo-600 text-white px-6 py-4 rounded-xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 disabled:opacity-50"
-          >
-            Salvar
-          </button>
-        </div>
-      </motion.div>
-    </div>
+    </Modal>
   );
 };
 
@@ -6915,16 +6885,24 @@ const AddGroupModal = ({ onClose, onSave, missions, users, userProfile, initialD
     : users;
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <motion.div 
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: 1, scale: 1 }}
-        className="bg-white rounded-3xl p-8 w-full max-w-md shadow-2xl overflow-y-auto max-h-[90vh]"
-      >
-        <div className="flex justify-between items-center mb-8">
-          <h2 className="text-3xl font-black text-gray-900">{initialData ? 'Editar Grupo' : 'Novo Grupo / Célula'}</h2>
-          <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full transition-all"><X size={24} /></button>
-        </div>
+    <Modal
+      open
+      onClose={onClose}
+      title={initialData ? 'Editar Grupo' : 'Novo Grupo / Célula'}
+      footer={
+        <ModalActions
+          onCancel={onClose}
+          onConfirm={() => {
+            if (name && missionId && leaderId && leaderRole) {
+              onSave(name, missionId, type, leaderId, leaderRole);
+              onClose();
+            }
+          }}
+          confirmLabel={initialData ? 'Salvar' : 'Criar'}
+          disabled={!name || !missionId || !leaderId || !leaderRole}
+        />
+      }
+    >
         <div className="space-y-6">
           <div>
             <label className="block text-xs font-bold text-gray-400 uppercase mb-2">Nome</label>
@@ -7023,23 +7001,7 @@ const AddGroupModal = ({ onClose, onSave, missions, users, userProfile, initialD
             </div>
           )}
         </div>
-        <div className="mt-10 flex gap-4">
-          <button onClick={onClose} className="flex-1 px-6 py-4 rounded-xl font-bold text-gray-500 hover:bg-gray-100 transition-all">Cancelar</button>
-          <button 
-            disabled={!name || !missionId || !leaderId || !leaderRole}
-            onClick={() => {
-              if (name && missionId && leaderId && leaderRole) {
-                onSave(name, missionId, type, leaderId, leaderRole);
-                onClose();
-              }
-            }} 
-            className="flex-1 bg-indigo-600 text-white px-6 py-4 rounded-xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 disabled:opacity-50"
-          >
-            {initialData ? 'Salvar' : 'Criar'}
-          </button>
-        </div>
-      </motion.div>
-    </div>
+    </Modal>
   );
 };
 
@@ -7149,13 +7111,28 @@ const AddMeetingModal = ({ onClose, onSave, initialData, groups = [], missions =
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4 overflow-y-auto">
-      <motion.div 
-        initial={{ scale: 0.9, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        className="bg-white rounded-2xl p-2.5 max-w-xl w-full shadow-2xl my-0.5"
-      >
-        <h3 className="text-sm font-bold mb-0.5">{initialData ? 'Editar Encontro' : 'Novo Encontro'}</h3>
+    <Modal
+      open
+      onClose={onClose}
+      title={initialData ? 'Editar Encontro' : 'Novo Encontro'}
+      size="lg"
+      footer={
+        <ModalActions
+          onCancel={onClose}
+          onConfirm={() => {
+            if (!formData.theme || !formData.date) {
+              setError("Por favor, preencha o tema e a data.");
+              return;
+            }
+            onSave({
+              ...formData,
+              date: new Date(formData.date)
+            });
+          }}
+          confirmLabel="Salvar"
+        />
+      }
+    >
         
         {error && (
           <div className="mb-2 p-2 bg-red-50 text-red-600 rounded-lg text-[10px] font-medium border border-red-100">
@@ -7347,26 +7324,7 @@ const AddMeetingModal = ({ onClose, onSave, initialData, groups = [], missions =
           </div>
         </div>
 
-        <div className="flex gap-2 mt-1.5">
-          <button onClick={onClose} className="flex-1 py-1.5 rounded-lg font-bold text-gray-500 hover:bg-gray-50 transition-all text-[11px]">Cancelar</button>
-          <button 
-            onClick={() => {
-              if (!formData.theme || !formData.date) {
-                setError("Por favor, preencha o tema e a data.");
-                return;
-              }
-              onSave({ 
-                ...formData, 
-                date: new Date(formData.date) 
-              });
-            }} 
-            className="flex-1 py-1.5 bg-indigo-600 text-white rounded-lg font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 text-[11px]"
-          >
-            Salvar
-          </button>
-        </div>
-      </motion.div>
-    </div>
+    </Modal>
   );
 };
 
@@ -7385,13 +7343,28 @@ const AddCommunionModal = ({ members, onClose, onSave, initialData }: {
   const [error, setError] = useState<string | null>(null);
 
   return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <motion.div 
-        initial={{ scale: 0.9, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl"
-      >
-        <h3 className="text-2xl font-bold mb-6">{initialData ? 'Editar Partilha' : 'Nova Partilha'}</h3>
+    <Modal
+      open
+      onClose={onClose}
+      title={initialData ? 'Editar Partilha' : 'Nova Partilha'}
+      footer={
+        <ModalActions
+          onCancel={onClose}
+          onConfirm={() => {
+            if (!formData.memberId) {
+              setError("Por favor, selecione um membro.");
+              return;
+            }
+            if (!formData.month) {
+              setError("Por favor, selecione o mês de referência.");
+              return;
+            }
+            onSave({ ...formData, date: initialData?.date || new Date() });
+          }}
+          confirmLabel="Salvar"
+        />
+      }
+    >
 
         {error && (
           <div className="mb-4 p-3 bg-red-50 text-red-600 rounded-xl text-sm font-medium border border-red-100">
@@ -7440,27 +7413,7 @@ const AddCommunionModal = ({ members, onClose, onSave, initialData }: {
             />
           </div>
         </div>
-        <div className="flex gap-4 mt-8">
-          <button onClick={onClose} className="flex-1 py-3 rounded-xl font-bold text-gray-500 hover:bg-gray-50 transition-all">Cancelar</button>
-          <button 
-            onClick={() => {
-              if (!formData.memberId) {
-                setError("Por favor, selecione um membro.");
-                return;
-              }
-              if (!formData.month) {
-                setError("Por favor, selecione o mês de referência.");
-                return;
-              }
-              onSave({ ...formData, date: initialData?.date || new Date() });
-            }} 
-            className="flex-1 py-3 bg-indigo-600 text-white rounded-xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100"
-          >
-            Salvar
-          </button>
-        </div>
-      </motion.div>
-    </div>
+    </Modal>
   );
 };
 
@@ -7814,16 +7767,23 @@ const AddAccessCodeModal = ({ onClose, onSave, missions, groups, userProfile }: 
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <motion.div 
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: 1, scale: 1 }}
-        className="bg-white rounded-3xl p-8 w-full max-w-md shadow-2xl"
-      >
-        <div className="flex justify-between items-center mb-8">
-          <h2 className="text-3xl font-black text-gray-900">Novo Código</h2>
-          <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full transition-all"><X size={24} /></button>
-        </div>
+    <Modal
+      open
+      onClose={onClose}
+      title="Novo Código"
+      footer={
+        <ModalActions
+          onCancel={onClose}
+          onConfirm={() => onSave({
+            ...formData,
+            code: generateCode(),
+            createdAt: new Date(),
+            usedBy: []
+          })}
+          confirmLabel="Gerar Código"
+        />
+      }
+    >
         <div className="space-y-6">
           <div>
             <label className="block text-xs font-bold text-gray-400 uppercase mb-2">Cargo / Qualidade</label>
@@ -7905,22 +7865,7 @@ const AddAccessCodeModal = ({ onClose, onSave, missions, groups, userProfile }: 
             />
           </div>
         </div>
-        <div className="mt-10 flex gap-4">
-          <button onClick={onClose} className="flex-1 px-6 py-4 rounded-xl font-bold text-gray-500 hover:bg-gray-100 transition-all">Cancelar</button>
-          <button 
-            onClick={() => onSave({
-              ...formData,
-              code: generateCode(),
-              createdAt: new Date(),
-              usedBy: []
-            })}
-            className="flex-1 bg-indigo-600 text-white px-6 py-4 rounded-xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100"
-          >
-            Gerar Código
-          </button>
-        </div>
-      </motion.div>
-    </div>
+    </Modal>
   );
 };
 
