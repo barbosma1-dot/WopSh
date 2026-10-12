@@ -49,7 +49,7 @@ import { ptBR } from 'date-fns/locale';
 import ReactQuill from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
 import { supabase } from './supabase';
-import { BrandLogo } from './brand';
+import { BrandLogo, WOP_LOGO_ROUND } from './brand';
 import * as XLSX from 'xlsx';
 import { 
   LineChart, 
@@ -303,7 +303,7 @@ const Navbar = ({ user, onLogout, onProfileClick, onMenuClick, menuOpen }: {
       {/* Celular: a logo abre a gaveta. Computador: a barra lateral é fixa, a logo só identifica. */}
       <div className="md:hidden">
         <LogoMenuButton
-          src="/brand/wop-logo-round.png"
+          src={WOP_LOGO_ROUND}
           alt="WOP Sh"
           label="Abrir menu do WOP Sh"
           expanded={menuOpen}
@@ -311,7 +311,7 @@ const Navbar = ({ user, onLogout, onProfileClick, onMenuClick, menuOpen }: {
         />
       </div>
       <img
-        src="/brand/wop-logo-round.png"
+        src={WOP_LOGO_ROUND}
         alt="WOP Sh"
         draggable={false}
         className="hidden md:block w-11 h-11 rounded-full shrink-0"
@@ -417,7 +417,7 @@ const Sidebar = ({ activeTab, setActiveTab, role, isOpen, onClose }: {
             >
               <div className="p-8 border-b border-gray-100 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <img src="/brand/wop-logo-round.png" alt="WOP Sh" draggable={false} className="w-10 h-10 rounded-full shrink-0" />
+                  <img src={WOP_LOGO_ROUND} alt="WOP Sh" draggable={false} className="w-10 h-10 rounded-full shrink-0" />
                   <h1 className="text-xl font-black text-gray-900 tracking-tighter">WOP Sh</h1>
                 </div>
                 <button onClick={onClose} className="p-2 text-gray-400 hover:bg-gray-50 rounded-full transition-all">
