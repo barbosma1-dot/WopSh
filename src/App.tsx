@@ -1,4 +1,4 @@
-import { ThemeToggle, GoogleLogin, Modal, ModalActions } from './kit';
+import { ThemeToggle, GoogleLogin, Modal, ModalActions, LogoMenuButton } from './kit';
 import * as React from 'react';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { 
@@ -12,7 +12,6 @@ import {
   XCircle,
   TrendingUp,
   Award,
-  Menu,
   Link as LinkIcon,
   Video,
   Upload,
@@ -50,7 +49,7 @@ import { ptBR } from 'date-fns/locale';
 import ReactQuill from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
 import { supabase } from './supabase';
-import { BrandMark, BrandLogo } from './brand';
+import { BrandLogo } from './brand';
 import * as XLSX from 'xlsx';
 import { 
   LineChart, 
@@ -292,21 +291,31 @@ const ErrorOverlay = ({ error, reset }: { error: string, reset: () => void }) =>
   </Modal>
 );
 
-const Navbar = ({ user, onLogout, onProfileClick, onMenuClick }: { 
+const Navbar = ({ user, onLogout, onProfileClick, onMenuClick, menuOpen }: { 
   user: UserProfile, 
   onLogout: () => void, 
   onProfileClick: () => void,
-  onMenuClick: () => void
+  onMenuClick: () => void,
+  menuOpen?: boolean
 }) => (
   <nav className="bg-white/80 backdrop-blur-md border-b border-gray-100 px-6 py-4 flex items-center justify-between sticky top-0 z-40">
     <div className="flex items-center gap-3">
-      <button 
-        onClick={onMenuClick}
-        className="md:hidden p-2.5 text-gray-500 hover:bg-gray-50 rounded-2xl transition-all"
-      >
-        <Menu className="w-6 h-6" />
-      </button>
-      <BrandMark size={44} />
+      {/* Celular: a logo abre a gaveta. Computador: a barra lateral é fixa, a logo só identifica. */}
+      <div className="md:hidden">
+        <LogoMenuButton
+          src="/brand/wop-logo-round.png"
+          alt="WOP Sh"
+          label="Abrir menu do WOP Sh"
+          expanded={menuOpen}
+          onClick={onMenuClick}
+        />
+      </div>
+      <img
+        src="/brand/wop-logo-round.png"
+        alt="WOP Sh"
+        draggable={false}
+        className="hidden md:block w-11 h-11 rounded-full shrink-0"
+      />
       <div className="hidden sm:block">
         <h1 className="text-2xl font-black text-gray-900 tracking-tighter">WOP Sh</h1>
         <p className="text-[10px] font-black text-indigo-600 uppercase tracking-[0.2em] -mt-1">Way of Peace</p>
@@ -408,7 +417,7 @@ const Sidebar = ({ activeTab, setActiveTab, role, isOpen, onClose }: {
             >
               <div className="p-8 border-b border-gray-100 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <BrandMark size={40} />
+                  <img src="/brand/wop-logo-round.png" alt="WOP Sh" draggable={false} className="w-10 h-10 rounded-full shrink-0" />
                   <h1 className="text-xl font-black text-gray-900 tracking-tighter">WOP Sh</h1>
                 </div>
                 <button onClick={onClose} className="p-2 text-gray-400 hover:bg-gray-50 rounded-full transition-all">
@@ -2002,7 +2011,8 @@ export default function App() {
             user={userProfile} 
             onLogout={handleLogout} 
             onProfileClick={() => setActiveTab('profile')}
-            onMenuClick={() => setIsSidebarOpen(true)}
+            onMenuClick={() => setIsSidebarOpen(o => !o)}
+            menuOpen={isSidebarOpen}
           />
           <div className="flex">
             <Sidebar 
