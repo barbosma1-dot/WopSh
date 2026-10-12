@@ -1,3 +1,4 @@
+import { ThemeToggle } from './kit';
 import * as React from 'react';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { 
@@ -315,6 +316,7 @@ const Navbar = ({ user, onLogout, onProfileClick, onMenuClick }: {
           className="w-10 h-10 rounded-full border-2 border-white object-cover"
         />
       </button>
+      <ThemeToggle variant="cycle" />
       <button 
         onClick={onLogout}
         className="p-2.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all"

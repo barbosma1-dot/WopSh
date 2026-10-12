@@ -1,5 +1,6 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Outfit:wght@400;500;600;700;800;900&display=swap');
 @import "tailwindcss";
+@import "./kit/shalom-kit.css";
 
 @theme {
   --font-sans: "Outfit", "Inter", ui-sans-serif, system-ui, sans-serif;
@@ -46,3 +47,7 @@
 .prose a {
   @apply text-indigo-600 hover:underline;
 }
+
+/* Identidade do app para o kit de padronização (cores próprias de cada app) */
+:root { --sh-primary: #6a2aa8; --sh-on-primary: #ffffff; }
+:root[data-theme="dark"] { --sh-primary: #9b63d8; --sh-on-primary: #ffffff; }

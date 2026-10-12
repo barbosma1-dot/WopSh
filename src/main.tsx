@@ -1,3 +1,4 @@
+import { initTheme } from './kit';
 import React, { StrictMode, Component, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
@@ -27,6 +28,7 @@ window.onerror = (message, source, lineno, colno, error) => {
 const rootElement = document.getElementById('root');
 if (rootElement) {
   try {
+    initTheme();
     const root = createRoot(rootElement);
     root.render(
       <StrictMode>
