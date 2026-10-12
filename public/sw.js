@@ -1,7 +1,7 @@
 // WOP Sh — service worker (Tarefa 12)
 // Nunca intercepta /api/*, métodos diferentes de GET nem outras origens (Supabase fica direto na rede):
 // dados autenticados jamais ficam em cache. Só o "casco" do app e os arquivos estáticos são guardados.
-const VERSION = 'v2';
+const VERSION = 'v3-google';
 const SHELL_CACHE = `wop-sh-shell-${VERSION}`;
 const STATIC_CACHE = `wop-sh-static-${VERSION}`;
 const SHELL_URL = '/';
