@@ -1,4 +1,4 @@
-import { ThemeToggle } from './kit';
+import { ThemeToggle, GoogleLogin } from './kit';
 import * as React from 'react';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { 
@@ -1884,6 +1884,7 @@ export default function App() {
             onSwitchToRegister={() => setAuthMode('register')} 
             isLoggingIn={isLoggingIn}
             onMagicLink={handleMagicLink}
+            onGoogleLogin={handleLogin}
           />
         ) : (
           <RegisterView 
@@ -7394,7 +7395,7 @@ const AddCommunionModal = ({ members, onClose, onSave, initialData }: {
 
 // --- Auth & Group Selection Views ---
 
-const LoginView = ({ onEmailLogin, onSwitchToRegister, isLoggingIn, onMagicLink }: { onEmailLogin: (email: string, pass: string, isReg: boolean) => void, onSwitchToRegister: () => void, isLoggingIn?: boolean, onMagicLink: (email: string) => void }) => {
+const LoginView = ({ onEmailLogin, onSwitchToRegister, isLoggingIn, onMagicLink, onGoogleLogin }: { onGoogleLogin?: () => void, onEmailLogin: (email: string, pass: string, isReg: boolean) => void, onSwitchToRegister: () => void, isLoggingIn?: boolean, onMagicLink: (email: string) => void }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
@@ -7482,6 +7483,8 @@ const LoginView = ({ onEmailLogin, onSwitchToRegister, isLoggingIn, onMagicLink 
             >
               Receber link por e-mail
             </button>
+
+            {onGoogleLogin && <GoogleLogin onClick={onGoogleLogin} disabled={isLoggingIn} />}
           </div>
 
           <div className="text-center pt-6 space-y-4">
