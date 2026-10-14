@@ -80,39 +80,6 @@ function RegionalRow({ r, onSave, busy }: { r: Regional; onSave: (id: string | n
   );
 }
 
-function SectorRow({ s, missions, onSave, busy }: {
-  s: Sector | null; missions: Mission[]; busy: boolean;
-  onSave: (id: string | null, missionId: string, name: string, area: string | null, active: boolean) => void;
-}) {
-  const [missionId, setMissionId] = useState(s?.mission_id || '');
-  const [name, setName] = useState(s?.name || '');
-  const [area, setArea] = useState(s?.area || '');
-  const [active, setActive] = useState(s ? s.active : true);
-  useEffect(() => {
-    if (s) { setMissionId(s.mission_id); setName(s.name); setArea(s.area || ''); setActive(s.active); }
-  }, [s?.mission_id, s?.name, s?.area, s?.active]); // eslint-disable-line react-hooks/exhaustive-deps
-  const dirty = !s || missionId !== s.mission_id || name.trim() !== s.name || (area || '') !== (s.area || '') || active !== s.active;
-  const save = () => {
-    onSave(s ? s.id : null, missionId, name, area || null, active);
-    if (!s) { setName(''); setArea(''); }
-  };
-  return (
-    <div className="flex flex-wrap items-center gap-2 py-1.5 border-b border-slate-100 last:border-0">
-      <select className={input} value={missionId} onChange={e => setMissionId(e.target.value)}>
-        <option value="">Missão…</option>
-        {missions.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-      </select>
-      <input className={`${input} flex-1 min-w-[140px]`} placeholder="Nome do setor" value={name} onChange={e => setName(e.target.value)} />
-      <select className={input} value={area} onChange={e => setArea(e.target.value)}>
-        <option value="">Sem área</option>
-        {AREAS.map(a => <option key={a} value={a}>{AREA_LABEL[a]}</option>)}
-      </select>
-      {s && <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /> Ativo</label>}
-      <button className={btnMain} disabled={busy || !dirty || !name.trim() || !missionId} onClick={save}>{s ? 'Salvar' : 'Adicionar'}</button>
-    </div>
-  );
-}
-
 // ---------- Painel ----------
 export default function HubAdminPanel({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<Tab>('status');
@@ -269,15 +236,6 @@ export default function HubAdminPanel({ onClose }: { onClose: () => void }) {
     setBusy(false);
     if (error) { fail(error.code === '23505' ? 'Já existe uma regional com esse nome.' : error); return; }
     ok(id ? 'Regional salva.' : 'Regional criada.');
-    loadCatalog();
-  };
-
-  const saveSector = async (id: string | null, missionId: string, name: string, area: string | null, active: boolean) => {
-    setBusy(true);
-    const { error } = await supabase.rpc('wop_admin_sector_upsert', { p_id: id, p_mission_id: missionId, p_name: name, p_area: area, p_active: active });
-    setBusy(false);
-    if (error) { fail(error.code === '23505' ? 'Já existe um setor com esse nome nesta missão.' : error); return; }
-    ok(id ? 'Setor salvo.' : 'Setor criado.');
     loadCatalog();
   };
 
@@ -490,10 +448,19 @@ export default function HubAdminPanel({ onClose }: { onClose: () => void }) {
             </div>
             <div className={card}>
               <div className="text-sm font-semibold mb-1">Setores</div>
-              {cat.sectors.length === 0 && <div className="text-xs text-slate-500 mb-1">Nenhum setor cadastrado.</div>}
-              {cat.sectors.map(s => <SectorRow key={s.id} s={s} missions={cat.missions} busy={busy} onSave={saveSector} />)}
-              <SectorRow s={null} missions={cat.missions} busy={busy} onSave={saveSector} />
-              <div className="text-xs text-slate-500 mt-1">Última linha = novo setor. O setor por usuário ainda não existe (fica para a T4b).</div>
+              <div className="text-xs text-slate-500 mb-2">Somente leitura: os setores vêm do PO e são repetidos em todas as missões ativas. Para criar, renomear ou desativar um setor, faça no PO.</div>
+              {cat.sectors.length === 0 && <div className="text-xs text-slate-500 mb-1">Nenhum setor ainda. Aguarde a sincronização com o PO.</div>}
+              {cat.missions.map(m => {
+                const list = cat.sectors.filter(x => x.mission_id === m.id && x.active);
+                if (list.length === 0) return null;
+                return (
+                  <div key={m.id} className="py-1.5 border-b border-slate-100 last:border-0">
+                    <div className="text-xs font-semibold">{m.name} <span className="font-normal text-slate-500">({list.length})</span></div>
+                    <div className="text-xs text-slate-600">{list.map(x => x.name + (x.area ? ' · ' + (AREA_LABEL[x.area] || x.area) : '')).join(', ')}</div>
+                  </div>
+                );
+              })}
+              <div className="text-xs text-slate-500 mt-1">O setor por usuário ainda não existe (fica para a T4b).</div>
             </div>
           </div>
         )}
