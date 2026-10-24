@@ -68,6 +68,8 @@ import { readSsoFromUrl } from './lib/ssoUrl';
 import BenfeitorSyncCard from './BenfeitorSyncCard';
 import ComunhaoCard from './ComunhaoCard';
 import GroupCommunionCard from './GroupCommunionCard';
+import MemberCommunionHistory from './MemberCommunionHistory';
+import { GroupStatusSelect, GroupInactiveBadge, isGroupActive, matchesGroupStatus, type GroupStatusFilter } from './GroupStatusFilter';
 import { NovoConviteModal, ConvitesCargoLista, type ConviteCargo } from './ConvitesCargo';
 import { UserProfile, Member, Meeting, Communion, Group, UserRole, Mission, MemberStatus, MemberType, MeetingType, AccessCode, UserAffiliation, FormativeLevel, FORMATIVE_LEVELS_CAL, FORMATIVE_LEVELS_CV } from './types';
 
@@ -682,6 +684,8 @@ export default function App() {
         missionId: g.mission_id, 
         leaderId: g.leader_id, 
         joinCode: g.join_code,
+        isActive: g.is_active !== false,
+        endedAt: g.ended_at,
         createdAt: g.created_at 
       })));
     }
@@ -4866,6 +4870,8 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
   const [selectedMissionId, setSelectedMissionId] = useState<string>('all');
   const [selectedMonth, setSelectedMonth] = useState(format(new Date(), 'yyyy-MM'));
   const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<GroupStatusFilter>('ativos');
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   
   const getMemberName = (id: string) => members.find(m => m.id === id)?.name || 'Membro desconhecido';
 
@@ -4874,7 +4880,7 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
       const missionMatch = selectedMissionId === 'all' || g.missionId === selectedMissionId;
       const regionalMatch = userProfile.role !== 'regional_coordinator' || g.regional === userProfile.regional || missions.find(m => m.id === g.missionId)?.regional === userProfile.regional;
       const nameMatch = g.name.toLowerCase().includes(searchTerm.toLowerCase());
-      return missionMatch && regionalMatch && nameMatch;
+      return missionMatch && regionalMatch && nameMatch && matchesGroupStatus(g, statusFilter);
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -4953,6 +4959,33 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
     return { avgPercentage, totalContributions: groupCommunions.length };
   };
 
+  if (selectedMemberId) {
+    const mem = members.find(m => m.id === selectedMemberId);
+    const memGroup = mem ? groups.find(g => g.id === mem.groupId) : undefined;
+    const records = communions
+      .filter(c => c.memberId === selectedMemberId)
+      .map(c => {
+        const d = safeToDate(c.date);
+        const month = c.month || (d ? format(d, 'yyyy-MM') : '');
+        const dateLabel = c.month ? `${c.month.split('-')[1]}/${c.month.split('-')[0]}` : (d ? format(d, 'dd/MM/yyyy') : '');
+        return { id: c.id, month, dateLabel, description: c.description };
+      })
+      .filter(r => r.month);
+    return (
+      <MemberCommunionHistory
+        memberId={selectedMemberId}
+        memberName={mem?.name || getMemberName(selectedMemberId)}
+        subtitle={memGroup?.name}
+        levelLabel={mem?.formativeLevel || null}
+        localRecords={records}
+        canEdit={canEdit}
+        onBack={() => setSelectedMemberId(null)}
+        onEdit={(id) => { const c = communions.find(x => x.id === id); if (c) onEdit(c); }}
+        onDelete={onDelete}
+      />
+    );
+  }
+
   if (selectedGroupId) {
     const group = groups.find(g => g.id === selectedGroupId);
     const groupCommunions = communions.filter(c => {
@@ -4967,6 +5000,10 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
     }))).filter(Boolean) as string[];
     
     historyMonths.sort((a, b) => b.localeCompare(a));
+
+    const groupMemberList = members
+      .filter(m => (m.groupId === selectedGroupId || m.ministryId === selectedGroupId) && m.status !== 'desligado')
+      .sort((a, b) => a.name.localeCompare(b.name));
 
     return (
       <div className="space-y-8">
@@ -5057,6 +5094,28 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
         </div>
 
         <div className="space-y-6">
+          <div>
+            <h3 className="text-2xl font-black text-gray-900 tracking-tight">Membros</h3>
+            <p className="text-xs font-bold text-gray-400 mt-1">Toque no nome para ver o histórico de comunhão de bens.</p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {groupMemberList.map(m => (
+              <button
+                key={m.id}
+                onClick={() => setSelectedMemberId(m.id)}
+                className="bg-white p-5 rounded-[2rem] shadow-sm border border-gray-100 flex items-center justify-between gap-3 text-left hover:shadow-lg hover:border-indigo-100 transition-all"
+              >
+                <span className="font-black text-gray-900 leading-tight">{m.name}</span>
+                {m.formativeLevel && (
+                  <span className="px-3 py-1 bg-purple-50 text-purple-600 rounded-lg text-[10px] font-black uppercase tracking-widest border border-purple-100">{m.formativeLevel}</span>
+                )}
+              </button>
+            ))}
+            {groupMemberList.length === 0 && <p className="text-sm font-bold text-gray-400">Nenhum membro neste grupo.</p>}
+          </div>
+        </div>
+
+        <div className="space-y-6">
           <h3 className="text-2xl font-black text-gray-900 tracking-tight">Registros Individuais</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {groupCommunions.map((c, idx) => (
@@ -5072,7 +5131,7 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
                     <Heart className="w-6 h-6" />
                   </div>
                   <div>
-                    <p className="font-black text-gray-900 leading-tight">{getMemberName(c.memberId)}</p>
+                    <button onClick={() => setSelectedMemberId(c.memberId)} className="font-black text-gray-900 leading-tight text-left hover:text-indigo-600 hover:underline transition-colors">{getMemberName(c.memberId)}</button>
                     <p className="text-[10px] text-gray-400 font-black uppercase tracking-widest mt-1">
                       {c.month ? `${c.month.split('-')[1]}/${c.month.split('-')[0]}` : format(safeToDate(c.date)!, 'dd/MM/yyyy')}
                     </p>
@@ -5132,6 +5191,7 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
               className="text-xs font-black text-indigo-600 bg-transparent border-none focus:ring-0 cursor-pointer outline-none"
             />
           </div>
+          <GroupStatusSelect value={statusFilter} onChange={setStatusFilter} />
           {(isAdmin || userProfile.role === 'regional_coordinator') && (
             <select 
               value={selectedMissionId}
@@ -5270,6 +5330,7 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
                     </span>
                   </div>
                   <h3 className="font-black text-gray-900 text-2xl leading-tight tracking-tight">{g.name}</h3>
+                  {!isGroupActive(g) && <div className="mt-2"><GroupInactiveBadge group={g} /></div>}
                 </div>
                 <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
                   <PieChart className="w-6 h-6" />
@@ -5484,6 +5545,7 @@ const GroupsView = ({ groups, missions, onAdd, onEdit, onDelete, onSelectGroup, 
 }) => {
   const [selectedMissionId, setSelectedMissionId] = useState<string>(initialMissionFilter);
   const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<GroupStatusFilter>('ativos');
 
   useEffect(() => {
     setSelectedMissionId(initialMissionFilter);
@@ -5508,7 +5570,7 @@ const GroupsView = ({ groups, missions, onAdd, onEdit, onDelete, onSelectGroup, 
       const missionMatch = selectedMissionId === 'all' || g.missionId === selectedMissionId;
       const regionalMatch = userProfile.role !== 'regional_coordinator' || g.regional === userProfile.regional || missions.find(m => m.id === g.missionId)?.regional === userProfile.regional;
       const nameMatch = g.name.toLowerCase().includes(searchTerm.toLowerCase());
-      return missionMatch && regionalMatch && nameMatch;
+      return missionMatch && regionalMatch && nameMatch && matchesGroupStatus(g, statusFilter);
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -5535,6 +5597,7 @@ const GroupsView = ({ groups, missions, onAdd, onEdit, onDelete, onSelectGroup, 
               onChange={(e) => setSearchTerm(e.target.value)}
             />
           </div>
+          <GroupStatusSelect value={statusFilter} onChange={setStatusFilter} />
           {(isAdmin || userProfile.role === 'regional_coordinator') && (
             <select 
               value={selectedMissionId}
@@ -5588,6 +5651,7 @@ const GroupsView = ({ groups, missions, onAdd, onEdit, onDelete, onSelectGroup, 
                   </span>
                 </div>
                 <h3 className="font-black text-gray-900 text-2xl leading-tight tracking-tight">{g.name}</h3>
+                {!isGroupActive(g) && <div className="mt-2"><GroupInactiveBadge group={g} /></div>}
               </div>
               <div className="bg-white/80 backdrop-blur-sm px-4 py-2 rounded-2xl border border-gray-100 shadow-sm text-center min-w-[100px]">
                 <p className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-0.5">Código</p>

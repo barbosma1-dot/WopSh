@@ -25,6 +25,8 @@ export interface Group {
   missionId: string;
   regional?: string;
   type: 'grupo' | 'celula' | 'ministério';
+  isActive?: boolean; // false = encerrado no Benfeitor (data de encerramento); ausente = ativo
+  endedAt?: any;
   createdAt: any;
 }
 
