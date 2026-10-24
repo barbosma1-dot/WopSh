@@ -29,6 +29,9 @@ const NIVEIS: Array<{ k: 'coordenador' | 'nucleo' | 'membro'; t: string }> = [
   { k: 'coordenador', t: 'Coordenador' }, { k: 'nucleo', t: 'Núcleo' }, { k: 'membro', t: 'Membro' }
 ];
 const ESTRUTURAL = /^(area|conselho)$/;
+// Nós cujo coordenador tem cargo próprio no catálogo, com nome diferente do nó.
+const CARGO_COORD_DO_NO: Record<string, string> = { 'nucleo apostolico': 'cap-coordenador-apostolico' };
+const ROTULO_COORD: Record<string, string> = { 'cap-coordenador-apostolico': 'Coordenador Apostólico' };
 const norm = (s: string) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const semCoord = (nome: string) => norm(nome).replace(/^coord\.?\s*/, '').replace(/^coordenador(a)?\s+(de\s+)?/, '');
 
@@ -148,6 +151,8 @@ export const NovoConviteModal = ({ onClose, onCreated, missions, userProfile }: 
 
   const acharCoord = (n: No): Funcao | undefined => {
     const nome = norm(n.nome);
+    const esp = CARGO_COORD_DO_NO[nome];
+    if (esp) return funcoes.find(f => f.slug === esp);
     return funcoes.find(f => {
       if (f.area && f.area !== AREA_CARGO[area]) return false;
       const c = semCoord(f.nome);
@@ -162,7 +167,7 @@ export const NovoConviteModal = ({ onClose, onCreated, missions, userProfile }: 
     if (regSel && regCargo) return { papel: regCargo.slug === 'responsavel-regional' ? 'responsavel' : 'coordenador', funcao: regCargo, nivelTxt: regCargo.nome };
     if (respSel && respLocal) return { papel: 'responsavel', funcao: respLocal, nivelTxt: respLocal.nome };
     if (!nivel) return null;
-    if (nivel === 'coordenador') return { papel: 'coordenador', funcao: acharCoord(no), nivelTxt: 'Coordenador' };
+    if (nivel === 'coordenador') { const fc = acharCoord(no); return { papel: 'coordenador', funcao: fc, nivelTxt: ROTULO_COORD[fc?.slug || ''] || 'Coordenador' }; }
     if (nivel === 'nucleo') return { papel: 'nucleo', funcao: cargoPorSlug('nucleo'), nivelTxt: 'Núcleo' };
     return { papel: 'membro', funcao: cargoPorSlug('membro'), nivelTxt: 'Membro' };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -281,7 +286,7 @@ export const NovoConviteModal = ({ onClose, onCreated, missions, userProfile }: 
           <select className={cls} value={travado ? 'coordenador' : nivel} disabled={!no || travado}
             onChange={e => setNivel(e.target.value as any)}>
             <option value="">{no ? 'Escolha o nível…' : 'Escolha o ministério primeiro'}</option>
-            {NIVEIS.map(n => <option key={n.k} value={n.k}>{n.t}</option>)}
+            {NIVEIS.map(n => <option key={n.k} value={n.k}>{n.k === 'coordenador' && no && !travado ? (ROTULO_COORD[acharCoord(no)?.slug || ''] || n.t) : n.t}</option>)}
           </select>
           {travado && <p className={hint}>Automático: o nível já vem do cargo escolhido.</p>}
         </div>
