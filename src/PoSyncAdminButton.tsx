@@ -1,14 +1,11 @@
 import { useEffect, useState } from 'react';
 import { supabase } from './supabase';
-import { triggerPoSync, shouldReloadAfterSync } from './lib/poSync';
 import HubAdminPanel from './HubAdminPanel';
 
-// Botões discretos, só para admin do Wop: "Sync PO" (sincronizar/ressincronizar com o PO) e "Hub" (painel de gestão central, T4a).
+// Botão discreto, só para admin do Wop: "Hub" (painel de gestão central de usuários, níveis e catálogo).
+// O antigo "Sync PO" foi removido: o Wop é a fonte e não puxa mais do PO.
 export default function PoSyncAdminButton() {
   const [isAdmin, setIsAdmin] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [info, setInfo] = useState('');
   const [hubOpen, setHubOpen] = useState(false);
 
   useEffect(() => {
@@ -23,45 +20,11 @@ export default function PoSyncAdminButton() {
     return () => { alive = false; subscription.unsubscribe(); };
   }, []);
 
-  const loadStatus = async () => {
-    const { data, error } = await supabase.rpc('wop_po_sync_status');
-    if (error || !data) { setInfo('Sem status disponível.'); return; }
-    const s = data.state || {};
-    const when = s.last_ok_at ? new Date(s.last_ok_at).toLocaleString('pt-BR') : 'nunca';
-    setInfo(`Último sync ok: ${when}\nStatus: ${s.last_status || '-'} (${s.last_mode || '-'})\nCursor: ${s.last_cursor ?? 0}\nEntidades sem vínculo no PO: ${data.unmapped ?? 0}${s.last_error ? `\nErro: ${s.last_error}` : ''}`);
-  };
-
-  const run = async (full: boolean) => {
-    if (full && !window.confirm('Ressincronizar TUDO com o PO? Quem não estiver no PO perderá o acesso aqui.')) return;
-    setBusy(true);
-    const res = await triggerPoSync({ force: true, full });
-    setBusy(false);
-    await loadStatus();
-    if (res.error) setInfo(prev => `Falha: ${res.error}\n${prev}`);
-    else if (shouldReloadAfterSync(res)) window.location.reload();
-  };
-
   if (!isAdmin) return null;
-  const btn = { fontSize: 12, padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' } as const;
+  const btn = { fontSize: 12, padding: '6px 10px', borderRadius: 8, border: 'none', background: '#032756', color: '#fff', cursor: 'pointer' } as const;
   return (
     <div style={{ position: 'fixed', left: 12, bottom: 12, zIndex: 60, fontFamily: 'system-ui, sans-serif' }}>
-      {open && (
-        <div style={{ background: '#fff', border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, marginBottom: 6, width: 260, boxShadow: '0 4px 12px rgba(0,0,0,.15)' }}>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <button style={btn} disabled={busy} onClick={() => run(false)}>{busy ? 'Sincronizando…' : 'Sincronizar agora'}</button>
-            <button style={btn} disabled={busy} onClick={() => run(true)}>Ressincronizar tudo</button>
-          </div>
-          {info && <pre style={{ fontSize: 11, whiteSpace: 'pre-wrap', margin: '8px 0 0', color: '#334155' }}>{info}</pre>}
-        </div>
-      )}
-      <div style={{ display: 'flex', gap: 6 }}>
-        <button style={{ ...btn, background: '#032756', color: '#fff', border: 'none' }} onClick={() => { setOpen(o => !o); if (!open) loadStatus(); }}>
-          Sync PO
-        </button>
-        <button style={{ ...btn, background: '#032756', color: '#fff', border: 'none' }} onClick={() => setHubOpen(true)}>
-          Hub
-        </button>
-      </div>
+      <button style={btn} onClick={() => setHubOpen(true)}>Hub</button>
       {hubOpen && <HubAdminPanel onClose={() => setHubOpen(false)} />}
     </div>
   );

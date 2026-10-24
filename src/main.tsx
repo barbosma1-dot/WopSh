@@ -4,7 +4,6 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { registerServiceWorker } from './lib/pwa';
-import { startPoSyncOnLogin } from './lib/poSync';
 import PoSyncAdminButton from './PoSyncAdminButton';
 
 registerServiceWorker();
@@ -44,13 +43,13 @@ if (rootElement) {
   }
 }
 
-// Tarefa 11c: sincronização com o PO no login + botão discreto para admin (falha aqui nunca derruba o app).
+// Hub: o Wop é a fonte de usuários, níveis e catálogo (PO, PA e demais apps puxam daqui). Não há mais sync do PO no login.
+// Botão discreto "Hub" só para admin (falha aqui nunca derruba o app).
 try {
-  startPoSyncOnLogin();
   const poSyncEl = document.createElement('div');
   poSyncEl.id = 'po-sync-root';
   document.body.appendChild(poSyncEl);
   createRoot(poSyncEl).render(<PoSyncAdminButton />);
 } catch (error) {
-  console.error('PO sync não iniciado:', error);
+  console.error('Botão Hub não iniciado:', error);
 }
