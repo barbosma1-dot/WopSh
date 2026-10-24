@@ -67,6 +67,7 @@ import { readSsoFromUrl } from './lib/ssoUrl';
 import BenfeitorSyncCard from './BenfeitorSyncCard';
 import ComunhaoCard from './ComunhaoCard';
 import GroupCommunionCard from './GroupCommunionCard';
+import { NovoConviteModal, ConvitesCargoLista, type ConviteCargo } from './ConvitesCargo';
 import { UserProfile, Member, Meeting, Communion, Group, UserRole, Mission, MemberStatus, MemberType, MeetingType, AccessCode, UserAffiliation, FormativeLevel, FORMATIVE_LEVELS_CAL, FORMATIVE_LEVELS_CV } from './types';
 
 // --- Utilities ---
@@ -787,6 +788,19 @@ export default function App() {
     else if (data) setAccessCodes(data.map(c => ({ ...c, missionId: c.mission_id, groupId: c.group_id, usedBy: c.used_by, maxUses: c.max_uses })));
   };
   const [accessCodes, setAccessCodes] = useState<AccessCode[]>([]);
+  const [convites, setConvites] = useState<ConviteCargo[]>([]);
+  const fetchConvites = async () => {
+    if (!userProfile?.uid) return;
+    const { data, error } = await supabase.rpc('wop_conv_listar_visiveis');
+    if (error) { console.error('Convites fetch error:', error); return; }
+    setConvites((data || []) as ConviteCargo[]);
+  };
+  const handleRevogarConvite = async (id: string) => {
+    if (!window.confirm('Revogar este código? Ele deixa de funcionar na hora.')) return;
+    const { error } = await supabase.rpc('wop_conv_revogar', { p_id: id });
+    if (error) { setError('Erro ao revogar código: ' + error.message); return; }
+    fetchConvites();
+  };
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [activeTab, setActiveTab] = useState('dashboard');
   
@@ -811,6 +825,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState<string | null>(null);
   const [pendingJoin, setPendingJoin] = useState<{ group: Group, codeData?: AccessCode } | null>(null);
+  const [joinCodeInput, setJoinCodeInput] = useState('');
   const [editingItem, setEditingItem] = useState<any>(null);
   const [communionMissionFilter, setCommunionMissionFilter] = useState<string>('all');
   const [communionGroupFilter, setCommunionGroupFilter] = useState<string | null>(null);
@@ -1142,6 +1157,7 @@ export default function App() {
 
     fetchUsers();
     fetchCodes();
+    fetchConvites();
 
     const usersSub = supabase.channel(`users_all_${Date.now()}`).on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, fetchUsers).subscribe();
     const codesSub = supabase.channel(`codes_all_${Date.now()}`).on('postgres_changes', { event: '*', schema: 'public', table: 'access_codes' }, fetchCodes).subscribe();
@@ -1365,7 +1381,7 @@ export default function App() {
     setError(null);
     try {
       // Resgate atômico no banco (valida código, limite de usos, trava de missão e papel)
-      const { data, error: rpcError } = await supabase.rpc('wop_redeem_access_code', {
+      const { data, error: rpcError } = await supabase.rpc('wop_resgatar_codigo', {
         p_code: code.trim(),
         p_formative_level: formativeLevel || null
       });
@@ -1394,6 +1410,7 @@ export default function App() {
       }
       setActiveTab(data.role === 'member' ? 'calendar' : 'dashboard');
       setPendingJoin(null);
+      setJoinCodeInput('');
       setIsModalOpen(null);
     } catch (err: any) {
       console.error("Join group error:", err);
@@ -2722,6 +2739,7 @@ export default function App() {
                       </div>
                     )}
                     {activeTab === 'codes' && ['admin', 'coordinator', 'regional_coordinator'].includes(userProfile.role) && (
+                    <div className="space-y-12">
                     <AccessCodesView 
                       codes={accessCodes.filter(c => 
                         userProfile.role === 'admin' || 
@@ -2734,6 +2752,12 @@ export default function App() {
                       onDelete={(id) => handleDelete('access_codes', id)}
                       isAdmin={['admin', 'regional_coordinator', 'coordinator'].includes(userProfile.role)}
                     />
+                    <ConvitesCargoLista
+                      convites={convites}
+                      onRevogar={handleRevogarConvite}
+                      podeRevogar={['admin', 'regional_coordinator', 'coordinator'].includes(userProfile.role)}
+                    />
+                    </div>
                   )}
                 </motion.div>
               </AnimatePresence>
@@ -2961,32 +2985,10 @@ export default function App() {
             )}
 
             {isModalOpen === 'accessCode' && (
-              <AddAccessCodeModal 
+              <NovoConviteModal
                 onClose={() => setIsModalOpen(null)}
-                onSave={async (data) => {
-                  try {
-                    const payload = {
-                      role: data.role,
-                      code: data.code,
-                      mission_id: data.missionId || null,
-                      group_id: data.groupId || null,
-                      regional: data.regional || null,
-                      max_uses: data.maxUses || 1,
-                      used_by: [],
-                      created_at: new Date().toISOString()
-                    };
-                    
-                    const { error } = await supabase.from('access_codes').insert([payload]);
-                    if (error) throw error;
-                    fetchCodes();
-                    setIsModalOpen(null);
-                  } catch (err: any) {
-                    console.error("Access code creation error:", err);
-                    setError("Erro ao criar código de acesso: " + (err.message || "Tente novamente mais tarde."));
-                  }
-                }}
-                missions={missions.filter(m => userProfile?.role === 'admin' || (userProfile?.role === 'regional_coordinator' && m.regional === userProfile?.regional) || m.id === userProfile?.missionId)}
-                groups={allGroups.filter(g => userProfile?.role === 'admin' || (userProfile?.role === 'regional_coordinator' && g.regional === userProfile?.regional) || g.missionId === userProfile?.missionId || g.id === userProfile?.groupId)}
+                onCreated={fetchConvites}
+                missions={missions}
                 userProfile={userProfile}
               />
             )}
@@ -3006,26 +3008,32 @@ export default function App() {
                         <div className="w-16 h-16 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
                           <Key className="w-8 h-8" />
                         </div>
-                        <p className="text-gray-500">Insira o código de 6 dígitos para se afiliar a um novo grupo ou cargo.</p>
+                        <p className="text-gray-500">Insira o código recebido para se afiliar a um novo grupo ou cargo.</p>
                       </div>
                       <div className="space-y-6">
                         <div>
                           <label className="block text-xs font-bold text-gray-400 uppercase mb-2">Código de Acesso</label>
                           <input 
                             type="text"
-                            maxLength={6}
-                            className="w-full px-6 py-4 text-center text-2xl font-bold tracking-[0.5em] rounded-2xl border-2 border-gray-100 focus:border-indigo-600 focus:ring-4 focus:ring-indigo-50 outline-none transition-all uppercase"
-                            placeholder="000000"
+                            maxLength={9}
+                            value={joinCodeInput}
+                            className="w-full px-6 py-4 text-center text-2xl font-bold tracking-[0.3em] rounded-2xl border-2 border-gray-100 focus:border-indigo-600 focus:ring-4 focus:ring-indigo-50 outline-none transition-all uppercase"
+                            placeholder="ABCD-EFGH"
                             autoFocus
-                            onChange={(e) => {
-                              if (e.target.value.length === 6) {
-                                handleJoinGroup(e.target.value);
-                              }
-                            }}
+                            onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                            onKeyDown={(e) => { if (e.key === 'Enter' && joinCodeInput.replace(/[^A-Za-z0-9]/g, '').length >= 6) handleJoinGroup(joinCodeInput); }}
                           />
                         </div>
+                        <button
+                          type="button"
+                          className="sh-btn sh-btn-primary w-full"
+                          disabled={joinCodeInput.replace(/[^A-Za-z0-9]/g, '').length < 6 || isLoggingIn}
+                          onClick={() => handleJoinGroup(joinCodeInput)}
+                        >
+                          Entrar com o código
+                        </button>
                         <p className="text-xs text-gray-400 text-center">
-                          O código será processado automaticamente ao atingir 6 dígitos.
+                          Códigos antigos têm 6 caracteres; os novos, por cargo, têm 8 (com ou sem hífen).
                         </p>
                       </div>
                     </>
@@ -8141,7 +8149,7 @@ const GroupSelectionView = ({ onCreate, onJoin, role, missions, userProfile, isL
                 {mode === 'create' ? 'Novo Grupo' : 'Código de Acesso'}
               </h2>
               <p className="text-gray-500 mt-2">
-                {mode === 'create' ? 'Preencha os detalhes do grupo.' : 'Insira o código de 6 dígitos.'}
+                {mode === 'create' ? 'Preencha os detalhes do grupo.' : 'Insira o código recebido.'}
               </p>
             </div>
 
@@ -8212,7 +8220,7 @@ const GroupSelectionView = ({ onCreate, onJoin, role, missions, userProfile, isL
                 value={input}
                 onChange={(e) => setInput(e.target.value.toUpperCase())}
                 className="w-full px-4 py-4 text-center text-2xl font-bold tracking-widest rounded-xl border-2 border-gray-100 focus:border-indigo-600 focus:ring-0 transition-all"
-                placeholder="123456"
+                placeholder="ABCD-EFGH"
               />
             )}
 
