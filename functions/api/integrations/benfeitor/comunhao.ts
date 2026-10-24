@@ -1,4 +1,6 @@
-// GET /api/integrations/benfeitor/comunhao?year=2026
+// GET /api/integrations/benfeitor/comunhao?year=2026            (resumo geral)
+// GET /api/integrations/benfeitor/comunhao?group_id=<uuid>      (um grupo/célula, mês a mês)
+// GET /api/integrations/benfeitor/comunhao?member_id=<uuid>     (um membro, mês a mês)
 // O Benfeitor informa QUEM fez a comunhão de bens e em que meses (sem valores) e as datas de entrada/saída.
 // O Wop faz a conta, mês a mês: por tipo (Obra, CAL, CV), entre quem ERA membro naquele mês.
 // Mês passado usa as datas da época (data_entrada / data_saida), não a situação de hoje.
@@ -282,6 +284,128 @@ export async function benfeitorComunhaoGrupo(
   }
 }
 
+// Comunhão de bens de UM membro, mês a mês, desde `fromYear` (padrão: só o ano atual).
+// Para cada mês: `member` = era membro naquele mês (mesma regra do Resumo da planilha) e `fez` = partilhou naquele mês.
+// Quem pode ver: coordenadores/admin, o líder do grupo do membro, ou o próprio membro.
+export async function benfeitorComunhaoMembro(
+  authHeader: string | null,
+  env: BenfeitorEnv,
+  memberId: string,
+  fromYearParam: unknown,
+  fetchImpl: typeof fetch = fetch,
+  now: Date = new Date()
+): Promise<{ status: number; body: any }> {
+  const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  if (!token) return { status: 401, body: { error: "Não autenticado." } };
+  if (!/^[0-9a-f-]{36}$/i.test(memberId)) return { status: 400, body: { error: "Membro inválido." } };
+  if (!wopUrl(env) || !wopAnon(env)) {
+    return { status: 500, body: { error: "Configuração do Supabase do Wop ausente no servidor." } };
+  }
+  const wopHeaders = { apikey: wopAnon(env), Authorization: `Bearer ${token}` };
+
+  try {
+    const u = await timedFetch(fetchImpl, `${wopUrl(env)}/auth/v1/user`, { headers: wopHeaders });
+    if (!u.ok) return { status: 401, body: { error: "Sessão inválida." } };
+    const uid = (await u.json())?.id;
+    if (!uid) return { status: 401, body: { error: "Sessão inválida." } };
+
+    const p = await timedFetch(fetchImpl, `${wopUrl(env)}/rest/v1/profiles?select=role,group_id&id=eq.${encodeURIComponent(uid)}`, { headers: wopHeaders });
+    const prof = p.ok ? (await p.json())?.[0] : null;
+    if (!prof) return { status: 403, body: { error: "Sem permissão para ver a comunhão deste membro." } };
+
+    // O RLS do Wop só devolve participantes que este usuário pode enxergar.
+    const mr = await timedFetch(fetchImpl, `${wopUrl(env)}/rest/v1/members?select=id,name,ext_id,group_id&id=eq.${memberId}`, { headers: wopHeaders });
+    const mem = mr.ok ? (await mr.json())?.[0] : null;
+    if (!mem) return { status: 404, body: { error: "Membro não encontrado." } };
+
+    const isManager = ALLOWED_ROLES.includes(prof.role);
+    const isLeader = LEADER_ROLES.includes(prof.role) && !!prof.group_id && prof.group_id === mem.group_id;
+    const isSelf = uid === mem.id;
+    if (!isManager && !isLeader && !isSelf) return { status: 403, body: { error: "Sem permissão para ver a comunhão deste membro." } };
+
+    if (!mem.ext_id) return { status: 200, body: { member: { id: mem.id, name: mem.name, series: [] }, no_source: true } };
+    if (!benfeitorConfigured(env)) {
+      return { status: 503, body: { error: "Integração com o Benfeitor da Paz não configurada.", configured: false } };
+    }
+
+    const today = saoPauloYearMonth(now);
+    const fromYear = Math.min(today.year, Math.max(FIRST_YEAR, parseYear(fromYearParam, today.year)));
+
+    const base = (env.BENFEITOR_SUPABASE_URL as string).replace(/\/+$/, "");
+    const bfHeaders = {
+      "Content-Type": "application/json",
+      apikey: env.BENFEITOR_SUPABASE_ANON_KEY as string,
+      Authorization: `Bearer ${env.BENFEITOR_SUPABASE_ANON_KEY}`
+    };
+    const denied = (s: number) => s === 400 || s === 401 || s === 403;
+    const bad = (s: number) => ({ status: 502, body: { error: denied(s) ? "O Benfeitor da Paz recusou a chave de integração." : "O Benfeitor da Paz não respondeu como esperado." } });
+
+    const rr = await timedFetch(fetchImpl, `${base}/rest/v1/rpc/benfeitor_integration_roster`, {
+      method: "POST", headers: bfHeaders, body: JSON.stringify({ p_key: env.BENFEITOR_INTEGRATION_KEY })
+    });
+    if (!rr.ok) return bad(rr.status);
+    const roster = await rr.json();
+    let entrada: string | null = null;
+    let saida: string | null = null;
+    let activeNow = false;
+    let found = false;
+    for (const ms of Array.isArray(roster?.missions) ? roster.missions : []) {
+      for (const x of Array.isArray(ms?.members) ? ms.members : []) {
+        if (String(x.ext_id) !== String(mem.ext_id)) continue;
+        found = true;
+        entrada = x.data_entrada ? String(x.data_entrada).slice(0, 10) : null;
+        saida = x.data_saida ? String(x.data_saida).slice(0, 10) : null;
+        activeNow = x.active === true;
+      }
+    }
+
+    const years: number[] = [];
+    for (let y = fromYear; y <= today.year; y++) years.push(y);
+    const results = await Promise.all(years.map((y) =>
+      timedFetch(fetchImpl, `${base}/rest/v1/rpc/benfeitor_integration_comunhao`, {
+        method: "POST", headers: bfHeaders, body: JSON.stringify({ p_key: env.BENFEITOR_INTEGRATION_KEY, p_year: y })
+      })
+    ));
+    const perYear = new Map<number, Set<number>>();
+    for (let i = 0; i < years.length; i++) {
+      const r = results[i];
+      if (!r.ok) return bad(r.status);
+      const data = await r.json();
+      const set = new Set<number>();
+      for (const m of Array.isArray(data?.missions) ? data.missions : []) {
+        for (const x of Array.isArray(m?.members) ? m.members : []) {
+          if (String(x.ext_id) !== String(mem.ext_id)) continue;
+          for (const n of Array.isArray(x.months) ? x.months : []) if (Number(n) >= 1 && Number(n) <= 12) set.add(Number(n));
+        }
+      }
+      perYear.set(years[i], set);
+    }
+
+    const series: { year: number; month: number; member: boolean; fez: boolean }[] = [];
+    for (const y of years) {
+      const lastMonth = y === today.year ? today.month : 12;
+      for (let mi = 0; mi < lastMonth; mi++) {
+        const fez = perYear.get(y)?.has(mi + 1) === true;
+        const member = found && activeInMonth(entrada, saida, activeNow, y, mi);
+        series.push({ year: y, month: mi + 1, member, fez });
+      }
+    }
+    const first = series.findIndex((x) => x.member || x.fez);
+    const trimmed = first < 0 ? [] : series.slice(first);
+
+    return {
+      status: 200,
+      body: {
+        current: { year: today.year, month: today.month },
+        member: { id: mem.id, name: mem.name, entrada, saida, active: activeNow, series: trimmed },
+        generated_at: now.toISOString()
+      }
+    };
+  } catch {
+    return { status: 502, body: { error: "Não foi possível consultar o servidor." } };
+  }
+}
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -293,8 +417,11 @@ export const onRequestGet = async (context: { request: Request; env: BenfeitorEn
   const q = new URL(context.request.url).searchParams;
   const auth = context.request.headers.get("Authorization");
   const groupId = q.get("group_id");
-  const out = groupId
-    ? await benfeitorComunhaoGrupo(auth, context.env, groupId, q.get("from"))
-    : await benfeitorComunhao(auth, context.env, q.get("year"));
+  const memberId = q.get("member_id");
+  const out = memberId
+    ? await benfeitorComunhaoMembro(auth, context.env, memberId, q.get("from"))
+    : groupId
+      ? await benfeitorComunhaoGrupo(auth, context.env, groupId, q.get("from"))
+      : await benfeitorComunhao(auth, context.env, q.get("year"));
   return json(out.body, out.status);
 };
