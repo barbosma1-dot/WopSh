@@ -30,8 +30,16 @@ const NIVEIS: Array<{ k: 'coordenador' | 'nucleo' | 'membro'; t: string }> = [
 ];
 const ESTRUTURAL = /^(area|conselho)$/;
 // Nós cujo coordenador tem cargo próprio no catálogo, com nome diferente do nó.
-const CARGO_COORD_DO_NO: Record<string, string> = { 'nucleo apostolico': 'cap-coordenador-apostolico' };
-const ROTULO_COORD: Record<string, string> = { 'cap-coordenador-apostolico': 'Coordenador Apostólico' };
+const CARGO_COORD_DO_NO: Record<string, string> = {
+  'nucleo apostolico': 'cap-coordenador-apostolico',
+  'grupos de oracao': 'pastor-grupo-de-oracao',
+  'celulas da alianca': 'formador-comunitario-cal'
+};
+const ROTULO_COORD: Record<string, string> = {
+  'cap-coordenador-apostolico': 'Coordenador Apostólico',
+  'pastor-grupo-de-oracao': 'Pastor',
+  'formador-comunitario-cal': 'Formador Comunitário'
+};
 const norm = (s: string) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const semCoord = (nome: string) => norm(nome).replace(/^coord\.?\s*/, '').replace(/^coordenador(a)?\s+(de\s+)?/, '');
 
@@ -140,7 +148,10 @@ export const NovoConviteModal = ({ onClose, onCreated, missions, userProfile }: 
   const cargoPorSlug = (slug: string) => funcoes.find(f => f.slug === slug);
   const secCargo = cargoPorSlug('secretaria-do-conselho');
   const regCargo = area ? cargoPorSlug(CARGO_REGIONAL[area]) : undefined;
-  const respLocal = abrEf === 'local' && area === 'missionaria' ? cargoPorSlug('responsavel-local') : undefined;
+  // Cargo que lidera a área no Local: Responsável Local (Missionária) e Ecônomo Local (Financeira).
+  const respLocal = abrEf !== 'local' ? undefined
+    : area === 'missionaria' ? cargoPorSlug('responsavel-local')
+    : area === 'financeira' ? cargoPorSlug('economo-local') : undefined;
 
   const secSel = noId === SEC && !!secCargo && !!areaNode;
   const regSel = abrEf === 'regional' && noId === 'regional' && !!regCargo && !!areaNode;
