@@ -49,6 +49,7 @@ import { ptBR } from 'date-fns/locale';
 import ReactQuill from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
 import { supabase } from './supabase';
+import { soMissoes } from './lib/setorRegional';
 import { BrandLogo, WOP_LOGO_ROUND } from './brand';
 import * as XLSX from 'xlsx';
 import { 
@@ -838,6 +839,8 @@ export default function App() {
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [allGroups, setAllGroups] = useState<Group[]>([]);
   const [missions, setMissions] = useState<Mission[]>([]);
+  // Conselho Regional não é missão: fica fora das listas e seletores de missão (ver lib/setorRegional).
+  const missionsView = useMemo(() => soMissoes(missions), [missions]);
 
   // 1. Popup close listener
   useEffect(() => {
@@ -1976,7 +1979,7 @@ export default function App() {
         userProfile={userProfile!}
         onSave={handleUpdateProfile}
         isSaving={isLoggingIn}
-        missions={missions}
+        missions={missionsView}
         onLogout={handleLogout}
       />
     );
@@ -1988,7 +1991,7 @@ export default function App() {
   if (!userProfile?.groupId && !isSpecialAdmin && userProfile?.role !== 'admin' && userProfile?.role !== 'coordinator' && userProfile?.role !== 'formador' && userProfile?.role !== 'regional_coordinator') {
     return (
       <GroupSelectionView 
-        missions={missions}
+        missions={missionsView}
         onCreate={handleCreateGroup} 
         onJoin={handleJoinGroup} 
         role={userProfile.role} 
@@ -2056,7 +2059,7 @@ export default function App() {
                       isAdmin={userProfile.role === 'admin' || userProfile.role === 'regional_coordinator'}
                       group={group}
                       allGroups={allGroups}
-                      missions={missions}
+                      missions={missionsView}
                       role={userProfile.role}
                       userProfile={userProfile}
                       handleExportExcel={handleExportExcel}
@@ -2066,7 +2069,7 @@ export default function App() {
                     <CalendarView 
                       meetings={meetings} 
                       groups={allGroups}
-                      missions={missions.filter(m => userProfile.role === 'admin' || (userProfile.role === 'regional_coordinator' && m.regional === userProfile.regional))}
+                      missions={missionsView.filter(m => userProfile.role === 'admin' || (userProfile.role === 'regional_coordinator' && m.regional === userProfile.regional))}
                       onAdd={(defaultData) => { 
                         setEditingItem(defaultData || null); 
                         setActiveTab('meeting-form');
@@ -2087,7 +2090,7 @@ export default function App() {
                     <MeetingFormView 
                       onClose={() => setActiveTab('calendar')}
                       users={allUsers}
-                      missions={missions}
+                      missions={missionsView}
                       userProfile={userProfile!}
                       groups={allGroups}
                       isAdmin={['admin', 'regional_coordinator'].includes(userProfile?.role || '')}
@@ -2160,7 +2163,7 @@ export default function App() {
                     <MembersView 
                       members={members} 
                       groups={allGroups}
-                      missions={missions.filter(m => userProfile.role === 'admin' || (userProfile.role === 'regional_coordinator' && m.regional === userProfile.regional))}
+                      missions={missionsView.filter(m => userProfile.role === 'admin' || (userProfile.role === 'regional_coordinator' && m.regional === userProfile.regional))}
                       meetings={meetings}
                       onAdd={() => { setEditingItem(null); setIsModalOpen('member'); }} 
                       onEdit={(m) => { setEditingItem(m); setIsModalOpen('member'); }}
@@ -2175,7 +2178,7 @@ export default function App() {
                     <CommunionView 
                       communions={communions} 
                       members={members}
-                      missions={missions.filter(m => userProfile.role === 'admin' || userProfile.role === 'coordinator' || (userProfile.role === 'regional_coordinator' && m.regional === userProfile.regional))}
+                      missions={missionsView.filter(m => userProfile.role === 'admin' || userProfile.role === 'coordinator' || (userProfile.role === 'regional_coordinator' && m.regional === userProfile.regional))}
                       groups={allGroups}
                       isAdmin={userProfile.role === 'admin' || userProfile.role === 'regional_coordinator'}
                       userProfile={userProfile}
@@ -2211,7 +2214,7 @@ export default function App() {
                     ) : (
                       <GroupsView 
                         groups={allGroups} 
-                        missions={missions} 
+                        missions={missionsView} 
                         onAdd={() => { setEditingItem(null); setIsModalOpen('group'); }}
                         onEdit={(g) => { setEditingItem(g); setIsModalOpen('group'); }}
                         onDelete={(id) => handleDelete('groups', id)}
@@ -2314,7 +2317,7 @@ export default function App() {
                       />
                     ) : (
                       <MissionsView 
-                        missions={missions.filter(m => 
+                        missions={missionsView.filter(m => 
                           userProfile.role === 'admin' || 
                           (userProfile.role === 'regional_coordinator' && m.regional === userProfile.regional) ||
                           m.id === userProfile.missionId
@@ -2746,7 +2749,7 @@ export default function App() {
                         (userProfile.role === 'regional_coordinator' && (c.regional === userProfile.regional || missions.find(m => m.id === c.missionId)?.regional === userProfile.regional)) ||
                         c.missionId === userProfile.missionId
                       )}
-                      missions={missions.filter(m => userProfile.role === 'admin' || (userProfile.role === 'regional_coordinator' && m.regional === userProfile.regional) || m.id === userProfile.missionId)}
+                      missions={missionsView.filter(m => userProfile.role === 'admin' || (userProfile.role === 'regional_coordinator' && m.regional === userProfile.regional) || m.id === userProfile.missionId)}
                       groups={allGroups}
                       onAdd={() => setIsModalOpen('accessCode')}
                       onDelete={(id) => handleDelete('access_codes', id)}
@@ -2833,7 +2836,7 @@ export default function App() {
                   }
                 }}
                 groups={allGroups.filter(g => userProfile.role === 'admin' || g.regional === userProfile.regional || missions.find(m => m.id === g.missionId)?.regional === userProfile.regional)}
-                missions={missions.filter(m => userProfile.role === 'admin' || (userProfile.role === 'regional_coordinator' && m.regional === userProfile.regional))}
+                missions={missionsView.filter(m => userProfile.role === 'admin' || (userProfile.role === 'regional_coordinator' && m.regional === userProfile.regional))}
                 isAdmin={userProfile.role === 'admin' || userProfile.role === 'regional_coordinator'}
                 userProfile={userProfile}
               />
@@ -2842,7 +2845,7 @@ export default function App() {
               <AddMeetingModal 
                 initialData={editingItem || undefined}
                 groups={allGroups}
-                missions={missions}
+                missions={missionsView}
                 isAdmin={userProfile.role === 'admin' || userProfile.role === 'regional_coordinator' || userProfile.role === 'coordinator'}
                 userProfile={userProfile}
                 users={allUsers}
@@ -2949,7 +2952,7 @@ export default function App() {
             {isModalOpen === 'group' && (
               <AddGroupModal 
                 initialData={editingItem}
-                missions={missions.filter(m => 
+                missions={missionsView.filter(m => 
                   userProfile.role === 'admin' || 
                   (userProfile.role === 'regional_coordinator' && m.regional === userProfile.regional) ||
                   (userProfile.role === 'coordinator' && m.id === userProfile.missionId)
@@ -2988,7 +2991,7 @@ export default function App() {
               <NovoConviteModal
                 onClose={() => setIsModalOpen(null)}
                 onCreated={fetchConvites}
-                missions={missions}
+                missions={missionsView}
                 userProfile={userProfile}
               />
             )}
@@ -5683,7 +5686,7 @@ const UsersView = ({ users, groups, missions, onEdit, onDelete, onSync, isAdmin 
                 <th className="px-10 py-8 text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">Grupo / Missão</th>
                 <th className="px-10 py-8 text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">Dados de Membro</th>
                 <th className="px-10 py-8 text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">Função Sistema</th>
-                <th className="px-10 py-8 text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] text-center">Ações</th>
+                <th className="sticky right-0 z-20 bg-gray-50 px-4 sm:px-10 py-8 text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] text-center">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
@@ -5751,8 +5754,8 @@ const UsersView = ({ users, groups, missions, onEdit, onDelete, onSync, isAdmin 
                       {getRoleLabel(u.role)}
                     </div>
                   </td>
-                  <td className="px-10 py-8">
-                    <div className="flex justify-center gap-5">
+                  <td className="sticky right-0 z-10 bg-white group-hover/row:bg-indigo-50 px-4 sm:px-10 py-8 shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.12)]">
+                    <div className="flex justify-center gap-3 sm:gap-5">
                       {isAdmin && (
                         <>
                           <button 
@@ -5761,7 +5764,7 @@ const UsersView = ({ users, groups, missions, onEdit, onDelete, onSync, isAdmin 
                               e.stopPropagation();
                               onEdit(u);
                             }}
-                            className="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center hover:bg-indigo-100 transition-all shadow-sm active:scale-95 group/btn"
+                            className="w-12 h-12 sm:w-16 sm:h-16 shrink-0 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center hover:bg-indigo-100 transition-all shadow-sm active:scale-95 group/btn"
                             title="Editar Usuário"
                           >
                             <Edit2 className="w-7 h-7 group-hover/btn:scale-110 transition-transform" />
@@ -5778,7 +5781,7 @@ const UsersView = ({ users, groups, missions, onEdit, onDelete, onSync, isAdmin 
                                   setConfirmingId(u.uid);
                                 }
                               }}
-                              className={`w-16 h-16 rounded-2xl flex items-center justify-center transition-all shadow-sm active:scale-95 group/btn ${
+                              className={`w-12 h-12 sm:w-16 sm:h-16 shrink-0 rounded-2xl flex items-center justify-center transition-all shadow-sm active:scale-95 group/btn ${
                                 confirmingId === u.uid 
                                   ? 'bg-amber-500 text-white animate-pulse' 
                                   : 'bg-red-50 text-red-600 hover:bg-red-100'
