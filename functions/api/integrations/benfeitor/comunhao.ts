@@ -1,6 +1,7 @@
 // GET /api/integrations/benfeitor/comunhao?year=2026            (resumo geral)
 // GET /api/integrations/benfeitor/comunhao?group_id=<uuid>      (um grupo/célula, mês a mês)
 // GET /api/integrations/benfeitor/comunhao?member_id=<uuid>     (um membro, mês a mês)
+// GET /api/integrations/benfeitor/comunhao?overview=1&month=YYYY-MM  (todas as células/grupos de oração + quem partilhou no mês)
 // O Benfeitor informa QUEM fez a comunhão de bens e em que meses (sem valores) e as datas de entrada/saída.
 // O Wop faz a conta, mês a mês: por tipo (Obra, CAL, CV), entre quem ERA membro naquele mês.
 // Mês passado usa as datas da época (data_entrada / data_saida), não a situação de hoje.
@@ -406,6 +407,157 @@ export async function benfeitorComunhaoMembro(
   }
 }
 
+// Visão geral de UM mês: todas as células e grupos de oração do Benfeitor (lidos ao vivo, sem depender do último sync),
+// com a lista de membros de cada um e quem partilhou naquele mês. Só gestores (admin/regional/coordenador).
+// Faz a ponte com o Wop pelo ext_id: group_id / member_id vêm nulos quando o item ainda não foi sincronizado.
+export async function benfeitorComunhaoVisao(
+  authHeader: string | null,
+  env: BenfeitorEnv,
+  monthParam: unknown,
+  fetchImpl: typeof fetch = fetch,
+  now: Date = new Date()
+): Promise<{ status: number; body: any }> {
+  const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  if (!token) return { status: 401, body: { error: "Não autenticado." } };
+  if (!wopUrl(env) || !wopAnon(env)) {
+    return { status: 500, body: { error: "Configuração do Supabase do Wop ausente no servidor." } };
+  }
+  const wopHeaders = { apikey: wopAnon(env), Authorization: `Bearer ${token}` };
+
+  try {
+    const u = await timedFetch(fetchImpl, `${wopUrl(env)}/auth/v1/user`, { headers: wopHeaders });
+    if (!u.ok) return { status: 401, body: { error: "Sessão inválida." } };
+    const uid = (await u.json())?.id;
+    if (!uid) return { status: 401, body: { error: "Sessão inválida." } };
+
+    const p = await timedFetch(fetchImpl, `${wopUrl(env)}/rest/v1/profiles?select=role&id=eq.${encodeURIComponent(uid)}`, { headers: wopHeaders });
+    const prof = p.ok ? (await p.json())?.[0] : null;
+    if (!prof || !ALLOWED_ROLES.includes(prof.role)) {
+      return { status: 403, body: { error: "Sem permissão para ver a comunhão de bens." } };
+    }
+    if (!benfeitorConfigured(env)) {
+      return { status: 503, body: { error: "Integração com o Benfeitor da Paz não configurada.", configured: false } };
+    }
+
+    // Mês pedido (yyyy-MM), limitado entre o início dos registros e o mês atual.
+    const today = saoPauloYearMonth(now);
+    let year = today.year;
+    let monthIdx = today.month - 1;
+    const mm = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(String(monthParam ?? ""));
+    if (mm) { year = Number(mm[1]); monthIdx = Number(mm[2]) - 1; }
+    if (year < FIRST_YEAR) { year = FIRST_YEAR; monthIdx = 0; }
+    if (year > today.year || (year === today.year && monthIdx + 1 > today.month)) { year = today.year; monthIdx = today.month - 1; }
+    const month = `${year}-${pad(monthIdx + 1)}`;
+
+    // Wop (respeita o RLS do usuário): missões, grupos e participantes já sincronizados
+    const mr = await timedFetch(fetchImpl, `${wopUrl(env)}/rest/v1/missions?select=id,name`, { headers: wopHeaders });
+    const wopMissions: { id: string; name: string }[] = mr.ok ? await mr.json() : [];
+    const missionByKey = new Map<string, { id: string; name: string }>();
+    for (const m of wopMissions) missionByKey.set(syncMissionKey(m.name), m);
+
+    const gr = await timedFetch(fetchImpl, `${wopUrl(env)}/rest/v1/groups?select=id,ext_id,is_active&ext_source=eq.benfeitor&ext_id=not.is.null&limit=5000`, { headers: wopHeaders });
+    if (!gr.ok) return { status: 502, body: { error: "Não foi possível ler os grupos do Wop." } };
+    const wopGroupByExt = new Map<string, { id: string; is_active: boolean | null }>();
+    for (const g of (await gr.json()) as { id: string; ext_id: string; is_active: boolean | null }[]) wopGroupByExt.set(String(g.ext_id), g);
+
+    const wr = await timedFetch(fetchImpl, `${wopUrl(env)}/rest/v1/members?select=id,ext_id&ext_source=eq.benfeitor&ext_id=not.is.null&limit=5000`, { headers: wopHeaders });
+    if (!wr.ok) return { status: 502, body: { error: "Não foi possível ler os participantes do Wop." } };
+    const wopMemberByExt = new Map<string, string>();
+    for (const m of (await wr.json()) as { id: string; ext_id: string }[]) wopMemberByExt.set(String(m.ext_id), m.id);
+
+    // Benfeitor: cadastro (grupos + membros com datas) e quem partilhou nos meses do ano
+    const base = (env.BENFEITOR_SUPABASE_URL as string).replace(/\/+$/, "");
+    const bfHeaders = {
+      "Content-Type": "application/json",
+      apikey: env.BENFEITOR_SUPABASE_ANON_KEY as string,
+      Authorization: `Bearer ${env.BENFEITOR_SUPABASE_ANON_KEY}`
+    };
+    const denied = (s: number) => s === 400 || s === 401 || s === 403;
+    const bad = (s: number) => ({ status: 502, body: { error: denied(s) ? "O Benfeitor da Paz recusou a chave de integração." : "O Benfeitor da Paz não respondeu como esperado." } });
+
+    const [rr, cr] = await Promise.all([
+      timedFetch(fetchImpl, `${base}/rest/v1/rpc/benfeitor_integration_roster`, {
+        method: "POST", headers: bfHeaders, body: JSON.stringify({ p_key: env.BENFEITOR_INTEGRATION_KEY })
+      }),
+      timedFetch(fetchImpl, `${base}/rest/v1/rpc/benfeitor_integration_comunhao`, {
+        method: "POST", headers: bfHeaders, body: JSON.stringify({ p_key: env.BENFEITOR_INTEGRATION_KEY, p_year: year })
+      })
+    ]);
+    if (!rr.ok) return bad(rr.status);
+    if (!cr.ok) return bad(cr.status);
+    const roster = await rr.json();
+    const comunhao = await cr.json();
+
+    const did = new Map<string, Set<number>>();
+    for (const m of Array.isArray(comunhao?.missions) ? comunhao.missions : []) {
+      for (const x of Array.isArray(m?.members) ? m.members : []) {
+        const set = did.get(String(x.ext_id)) ?? new Set<number>();
+        for (const n of Array.isArray(x.months) ? x.months : []) if (Number(n) >= 1 && Number(n) <= 12) set.add(Number(n));
+        did.set(String(x.ext_id), set);
+      }
+    }
+
+    type VMember = { member_id: string | null; name: string; active: boolean; member: boolean; fez: boolean };
+    type VGroup = { id: string | null; ext_id: string; name: string; tipo: string | null; active: boolean; total: number; fez: number; members: VMember[] };
+    const groupsOut: VGroup[] = [];
+    const missionsOut = new Map<string, { id: string; name: string; total: number; fez: number }>();
+
+    for (const ms of Array.isArray(roster?.missions) ? roster.missions : []) {
+      const key = syncMissionKey(ms?.mission_name);
+      const wm = missionByKey.get(key);
+      if (!wm) continue; // só missões que este usuário enxerga no Wop
+      const bucket = missionsOut.get(wm.id) ?? { id: wm.id, name: wm.name, total: 0, fez: 0 };
+      missionsOut.set(wm.id, bucket);
+
+      const gmap = new Map<string, VGroup>();
+      for (const g of Array.isArray(ms?.groups) ? ms.groups : []) {
+        const ext = String(g.ext_id);
+        const wg = wopGroupByExt.get(ext);
+        // situação ao vivo do Benfeitor; sem a informação (cadastro antigo), vale a do Wop
+        const active = typeof g.active === "boolean" ? g.active : wg ? wg.is_active !== false : true;
+        gmap.set(ext, { id: wg?.id ?? null, ext_id: ext, name: String(g.name ?? ""), tipo: g.tipo ? String(g.tipo) : null, active, total: 0, fez: 0, members: [] });
+      }
+      for (const x of Array.isArray(ms?.members) ? ms.members : []) {
+        if (x.group_ext_id == null || x.group_ext_id === "") continue;
+        const gb = gmap.get(String(x.group_ext_id));
+        if (!gb) continue;
+        const id = String(x.ext_id);
+        const entrada: string | null = x.data_entrada ? String(x.data_entrada).slice(0, 10) : null;
+        const saida: string | null = x.data_saida ? String(x.data_saida).slice(0, 10) : null;
+        const activeNow = x.active === true;
+        const isMember = activeInMonth(entrada, saida, activeNow, year, monthIdx);
+        const fez = did.get(id)?.has(monthIdx + 1) === true;
+        if (!isMember && !fez) continue;
+        gb.members.push({ member_id: wopMemberByExt.get(id) ?? null, name: String(x.name ?? ""), active: activeNow, member: isMember, fez });
+        if (isMember) {
+          gb.total++;
+          if (fez) gb.fez++;
+          bucket.total++;
+          if (fez) bucket.fez++;
+        }
+      }
+      for (const gb of gmap.values()) {
+        gb.members.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+        groupsOut.push(gb);
+      }
+    }
+    groupsOut.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+
+    return {
+      status: 200,
+      body: {
+        month,
+        groups: groupsOut,
+        missions: [...missionsOut.values()],
+        not_in_wop: groupsOut.filter((g) => g.id === null && g.active).length,
+        generated_at: now.toISOString()
+      }
+    };
+  } catch {
+    return { status: 502, body: { error: "Não foi possível consultar o servidor." } };
+  }
+}
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -418,7 +570,9 @@ export const onRequestGet = async (context: { request: Request; env: BenfeitorEn
   const auth = context.request.headers.get("Authorization");
   const groupId = q.get("group_id");
   const memberId = q.get("member_id");
-  const out = memberId
+  const out = q.get("overview") === "1"
+    ? await benfeitorComunhaoVisao(auth, context.env, q.get("month"))
+    : memberId
     ? await benfeitorComunhaoMembro(auth, context.env, memberId, q.get("from"))
     : groupId
       ? await benfeitorComunhaoGrupo(auth, context.env, groupId, q.get("from"))
