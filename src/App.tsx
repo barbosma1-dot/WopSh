@@ -69,6 +69,8 @@ import BenfeitorSyncCard from './BenfeitorSyncCard';
 import ComunhaoCard from './ComunhaoCard';
 import GroupCommunionCard from './GroupCommunionCard';
 import MemberCommunionHistory from './MemberCommunionHistory';
+import BfGroupMembers, { type PartFilter } from './BfGroupMembers';
+import { fetchBenfeitorOverview, type BfOverview, type BfOverviewGroup } from './lib/benfeitorOverview';
 import { GroupStatusSelect, GroupInactiveBadge, isGroupActive, matchesGroupStatus, type GroupStatusFilter } from './GroupStatusFilter';
 import { NovoConviteModal, ConvitesCargoLista, type ConviteCargo } from './ConvitesCargo';
 import { UserProfile, Member, Meeting, Communion, Group, UserRole, Mission, MemberStatus, MemberType, MeetingType, AccessCode, UserAffiliation, FormativeLevel, FORMATIVE_LEVELS_CAL, FORMATIVE_LEVELS_CV } from './types';
@@ -4872,6 +4874,29 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<GroupStatusFilter>('ativos');
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+  const [partFilter, setPartFilter] = useState<PartFilter>('todos');
+
+  // Células e grupos de oração lidos ao vivo do Benfeitor da Paz para o mês escolhido (situação, membros e quem partilhou)
+  const [bf, setBf] = useState<BfOverview | null>(null);
+  const [bfState, setBfState] = useState<'loading' | 'ok' | 'error'>('loading');
+  const [bfMsg, setBfMsg] = useState('');
+  useEffect(() => {
+    let alive = true;
+    setBfState('loading');
+    fetchBenfeitorOverview(selectedMonth).then(r => {
+      if (!alive) return;
+      if (r.ok) { setBf(r.data); setBfState('ok'); }
+      else { setBf(null); setBfState('error'); setBfMsg(r.message); }
+    });
+    return () => { alive = false; };
+  }, [selectedMonth]);
+  const bfByGroup = new Map<string, BfOverviewGroup>();
+  if (bf && bf.month === selectedMonth) for (const g of bf.groups) if (g.id) bfByGroup.set(g.id, g);
+  // situação ao vivo (Benfeitor) quando disponível; senão a gravada no Wop
+  const liveGroup = (g: Group): Group => {
+    const b = bfByGroup.get(g.id);
+    return b ? { ...g, isActive: b.active } : g;
+  };
   
   const getMemberName = (id: string) => members.find(m => m.id === id)?.name || 'Membro desconhecido';
 
@@ -4880,7 +4905,7 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
       const missionMatch = selectedMissionId === 'all' || g.missionId === selectedMissionId;
       const regionalMatch = userProfile.role !== 'regional_coordinator' || g.regional === userProfile.regional || missions.find(m => m.id === g.missionId)?.regional === userProfile.regional;
       const nameMatch = g.name.toLowerCase().includes(searchTerm.toLowerCase());
-      return missionMatch && regionalMatch && nameMatch && matchesGroupStatus(g, statusFilter);
+      return missionMatch && regionalMatch && nameMatch && matchesGroupStatus(liveGroup(g), statusFilter);
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -4888,6 +4913,10 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
 
   const getGroupStats = (groupId: string, monthStr: string) => {
     // monthStr is yyyy-MM
+    const bfg = bf && bf.month === monthStr ? bfByGroup.get(groupId) : undefined;
+    if (bfg) {
+      return { uniqueContributors: bfg.fez, totalMembers: bfg.total, percentage: bfg.total > 0 ? (bfg.fez / bfg.total) * 100 : 0 };
+    }
     const groupMembers = members.filter(m => (m.groupId === groupId || m.ministryId === groupId) && activeStatuses.includes(m.status));
     const groupCommunions = communions.filter(c => {
       if (c.groupId !== groupId && c.ministryId !== groupId) return false;
@@ -4901,6 +4930,17 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
   };
 
   const getMissionStats = (missionId: string, monthStr: string) => {
+    // Com o Benfeitor: soma das células/grupos de oração da missão que passam no filtro de situação
+    if (bf && bf.month === monthStr) {
+      let total = 0, fez = 0, any = false;
+      for (const g of groups) {
+        if (g.missionId !== missionId || !matchesGroupStatus(liveGroup(g), statusFilter)) continue;
+        const b = bfByGroup.get(g.id);
+        if (!b) continue;
+        any = true; total += b.total; fez += b.fez;
+      }
+      if (any) return { uniqueContributors: fez, totalMembers: total, percentage: total > 0 ? (fez / total) * 100 : 0 };
+    }
     const missionMembers = members.filter(m => m.missionId === missionId && activeStatuses.includes(m.status));
     const missionCommunions = communions.filter(c => {
       let mId = c.missionId;
@@ -5004,6 +5044,7 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
     const groupMemberList = members
       .filter(m => (m.groupId === selectedGroupId || m.ministryId === selectedGroupId) && m.status !== 'desligado')
       .sort((a, b) => a.name.localeCompare(b.name));
+    const bfGroup = bfByGroup.get(selectedGroupId);
 
     return (
       <div className="space-y-8">
@@ -5096,9 +5137,12 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
         <div className="space-y-6">
           <div>
             <h3 className="text-2xl font-black text-gray-900 tracking-tight">Membros</h3>
-            <p className="text-xs font-bold text-gray-400 mt-1">Toque no nome para ver o histórico de comunhão de bens.</p>
+            {!bfGroup && <p className="text-xs font-bold text-gray-400 mt-1">Toque no nome para ver o histórico de comunhão de bens.</p>}
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {bfGroup && (
+            <BfGroupMembers group={bfGroup} month={selectedMonth} filter={partFilter} onFilter={setPartFilter} onOpenMember={setSelectedMemberId} />
+          )}
+          {!bfGroup && <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {groupMemberList.map(m => (
               <button
                 key={m.id}
@@ -5112,7 +5156,7 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
               </button>
             ))}
             {groupMemberList.length === 0 && <p className="text-sm font-bold text-gray-400">Nenhum membro neste grupo.</p>}
-          </div>
+          </div>}
         </div>
 
         <div className="space-y-6">
@@ -5215,6 +5259,17 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
           )}
         </div>
       </div>
+
+      <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">
+        {bfState === 'loading' && 'Atualizando do Benfeitor da Paz…'}
+        {bfState === 'error' && `Benfeitor da Paz indisponível (${bfMsg}). Mostrando só as partilhas lançadas no Wop.`}
+        {bfState === 'ok' && bf && (
+          <>
+            Dados do Benfeitor da Paz de {new Date(bf.generated_at).toLocaleString('pt-BR')}
+            {bf.not_in_wop > 0 && ` • ${bf.not_in_wop} célula(s)/grupo(s) de oração do Benfeitor ainda não estão no Wop: use "Sincronizar agora" no card do Benfeitor`}
+          </>
+        )}
+      </p>
 
       {/* Mission Previews */}
       {selectedMissionId === 'all' ? (
@@ -5330,7 +5385,7 @@ const CommunionView = ({ communions, members, missions, groups, onAdd, onEdit, o
                     </span>
                   </div>
                   <h3 className="font-black text-gray-900 text-2xl leading-tight tracking-tight">{g.name}</h3>
-                  {!isGroupActive(g) && <div className="mt-2"><GroupInactiveBadge group={g} /></div>}
+                  {!isGroupActive(liveGroup(g)) && <div className="mt-2"><GroupInactiveBadge group={liveGroup(g)} /></div>}
                 </div>
                 <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
                   <PieChart className="w-6 h-6" />
